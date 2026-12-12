@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
@@ -43,7 +44,12 @@ class MainActivity : Activity() {
         grid = findViewById(R.id.grid)
         dim = findViewById(R.id.dim)
 
-        adapter = AppAdapter(onClick = ::launch, onLongClick = ::showAppMenu)
+        adapter = AppAdapter(
+            columns = COLUMNS,
+            onClick = ::launch,
+            onLongClick = ::showAppMenu,
+            onUpFromFirstRow = { findViewById<View>(R.id.homePill).requestFocus() },
+        )
         layout = GridLayoutManager(this, COLUMNS).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int) = if (position == 0) COLUMNS else 1
@@ -68,9 +74,28 @@ class MainActivity : Activity() {
             adapter.updateHeader(caption, index, total)
         }
 
-        findViewById<View>(R.id.settings).apply {
-            setOnClickListener { safeStart(Intent(Settings.ACTION_SETTINGS)) }
-            setOnLongClickListener { showLauncherMenu(); true }
+        val settings = findViewById<View>(R.id.settings)
+        val homePill = findViewById<View>(R.id.homePill)
+        settings.setOnClickListener { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+        settings.setOnLongClickListener { showLauncherMenu(); true }
+        homePill.setOnClickListener { focusApp(0) }
+        profile.setOnClickListener { showLauncherMenu() }
+
+        // Top bar buttons: grow a little when selected, and Down goes back to the apps.
+        val lift = 1.1f
+        for (b in listOf(profile, homePill, settings)) {
+            b.setOnFocusChangeListener { v, focused ->
+                val s = if (focused) lift else 1f
+                v.animate().scaleX(s).scaleY(s).setDuration(150).start()
+            }
+            b.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (event.action == KeyEvent.ACTION_DOWN) focusApp(0)
+                    true
+                } else {
+                    false
+                }
+            }
         }
 
         val filter = IntentFilter().apply {

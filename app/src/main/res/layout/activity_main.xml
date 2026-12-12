@@ -73,16 +73,23 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="@drawable/circle_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="@drawable/ring_oval"
             android:contentDescription="@string/profile"
             android:padding="0dp"
             android:scaleType="centerCrop"
             android:src="@drawable/ic_profile" />
 
         <TextView
+            android:id="@+id/homePill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:background="@drawable/pill_home"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="@drawable/ring_pill"
             android:paddingStart="24dp"
             android:paddingTop="10dp"
             android:paddingEnd="24dp"

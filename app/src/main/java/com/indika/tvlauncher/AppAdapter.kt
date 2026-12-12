@@ -1,5 +1,6 @@
 package com.indika.tvlauncher
 
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,8 +14,10 @@ import androidx.recyclerview.widget.RecyclerView
  * Positions 1..n are the app banners.
  */
 class AppAdapter(
+    private val columns: Int,
     private val onClick: (AppEntry) -> Unit,
     private val onLongClick: (AppEntry, Int) -> Unit,
+    private val onUpFromFirstRow: () -> Unit,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var apps: List<AppEntry> = emptyList()
@@ -107,6 +110,16 @@ class AppAdapter(
 
         init {
             v.clipToOutline = true
+            // Up from the first row of apps goes to the top bar.
+            v.setOnKeyListener { _, keyCode, event ->
+                val pos = bindingAdapterPosition
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP && pos in 1..columns) {
+                    if (event.action == KeyEvent.ACTION_DOWN) onUpFromFirstRow()
+                    true
+                } else {
+                    false
+                }
+            }
             v.setOnFocusChangeListener { view, focused ->
                 val s = if (focused) 1.1f else 1f
                 view.animate().scaleX(s).scaleY(s)
