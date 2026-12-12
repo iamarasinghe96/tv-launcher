@@ -10,6 +10,7 @@ set DEV=%TV%:5555
 
 adb connect %DEV% >nul
 echo Switching the Google TV home screen back on...
+adb -s %DEV% shell pm enable com.google.android.tungsten.setupwraith
 adb -s %DEV% shell pm enable com.google.android.apps.tv.launcherx
 adb -s %DEV% shell cmd package set-home-activity com.google.android.apps.tv.launcherx/.home.HomeActivity
 

@@ -6,6 +6,7 @@ title TV launcher setup
 set PKG=com.indika.tvlauncher
 set OURS=com.indika.tvlauncher/.MainActivity
 set GOOGLE=com.google.android.apps.tv.launcherx
+set RECOVERY=com.google.android.tungsten.setupwraith
 
 if not exist adb.exe (
   echo adb.exe is not in this folder.
@@ -72,8 +73,16 @@ adb -s %DEV% shell cmd package set-home-activity %OURS%
 call :check_home
 if "%HOMEOK%"=="1" goto success
 
+echo    Google TV's hidden recovery screen is next in line, so it has to be switched off too.
+echo 5. Switching off the hidden recovery screen and checking again...
+adb -s %DEV% shell pm disable-user --user 0 %RECOVERY%
+adb -s %DEV% shell cmd package set-home-activity %OURS%
+call :check_home
+if "%HOMEOK%"=="1" goto success
+
 echo.
 echo    Home would still NOT open the launcher, so the change is being undone now.
+adb -s %DEV% shell pm enable %RECOVERY%
 adb -s %DEV% shell pm enable %GOOGLE%
 echo    Your normal Google TV home screen is back. Send diagnosis.txt from diagnose.bat to Claude.
 adb -s %DEV% shell input keyevent KEYCODE_HOME
