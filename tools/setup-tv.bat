@@ -84,6 +84,18 @@ echo.
 echo    Home would still NOT open the launcher, so the change is being undone now.
 adb -s %DEV% shell pm enable %RECOVERY%
 adb -s %DEV% shell pm enable %GOOGLE%
+set UNDONE=0
+adb -s %DEV% get-state 2>nul | findstr /x "device" >nul
+if not errorlevel 1 (
+  adb -s %DEV% shell pm list packages -d > disabled-check.txt 2>&1
+  findstr /c:"%GOOGLE%" disabled-check.txt >nul || set UNDONE=1
+)
+if "%UNDONE%"=="0" (
+  echo    WARNING: the TV did not respond, so the undo may NOT have worked.
+  echo    Wait a minute, then run undo.bat.
+  pause
+  exit /b 1
+)
 echo    Your normal Google TV home screen is back. Send diagnosis.txt from diagnose.bat to Claude.
 adb -s %DEV% shell input keyevent KEYCODE_HOME
 pause
@@ -99,6 +111,11 @@ exit /b 0
 
 :check_home
 set HOMEOK=0
+rem Switching Google apps off can drop the ADB link for a moment, so reconnect first.
+timeout /t 3 /nobreak >nul
+adb disconnect %DEV% >nul 2>&1
+adb connect %DEV% >nul 2>&1
+timeout /t 2 /nobreak >nul
 adb -s %DEV% shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME > home-check.txt 2>&1
 findstr /c:"%OURS%" home-check.txt >nul && set HOMEOK=1
 echo    Home currently opens:
