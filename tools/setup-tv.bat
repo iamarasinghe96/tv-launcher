@@ -3,6 +3,10 @@ setlocal
 cd /d "%~dp0"
 title TV launcher setup
 
+set PKG=com.indika.tvlauncher
+set OURS=com.indika.tvlauncher/.MainActivity
+set GOOGLE=com.google.android.apps.tv.launcherx
+
 if not exist adb.exe (
   echo adb.exe is not in this folder.
   echo Put this file, tv-launcher.apk and the other .bat files inside your platform-tools folder.
@@ -21,34 +25,73 @@ if "%TV%"=="" set /p TV=Type your TV's IP address (for example 192.168.1.50) and
 echo %TV%>tv-ip.txt
 set DEV=%TV%:5555
 
-echo.
 echo Connecting to the TV...
 adb connect %DEV%
-echo.
-echo Look at the TV now. If it asks "Allow USB debugging?", tick "Always allow" and press OK.
+echo If the TV asks "Allow USB debugging?", tick "Always allow" and press OK.
 pause
 adb connect %DEV% >nul
 
 echo.
-echo 1/4 Installing the launcher...
+echo 1. Installing the launcher...
 adb -s %DEV% install -r tv-launcher.apk
 if errorlevel 1 (
-  echo Install failed. Check that the TV is on and USB debugging is allowed, then run this again.
+  echo Install failed. Nothing on the TV was changed.
+  pause
+  exit /b 1
+)
+adb -s %DEV% shell pm grant %PKG% android.permission.READ_EXTERNAL_STORAGE 2>nul
+adb -s %DEV% shell pm grant %PKG% android.permission.READ_MEDIA_IMAGES 2>nul
+adb -s %DEV% shell mkdir -p /sdcard/Pictures/TVPhotos
+
+echo.
+echo 2. Checking the launcher opens...
+adb -s %DEV% shell am start -W -n %OURS% | findstr /c:"Status: ok" >nul
+if errorlevel 1 (
+  echo The launcher did not open. Your home screen was NOT changed.
+  pause
+  exit /b 1
+)
+timeout /t 4 /nobreak >nul
+adb -s %DEV% shell pidof %PKG% >nul
+if errorlevel 1 (
+  echo The launcher closed by itself. Your home screen was NOT changed.
   pause
   exit /b 1
 )
 
-echo 2/4 Letting it read the photo folder...
-adb -s %DEV% shell pm grant com.indika.tvlauncher android.permission.READ_MEDIA_IMAGES 2>nul
-adb -s %DEV% shell pm grant com.indika.tvlauncher android.permission.READ_EXTERNAL_STORAGE 2>nul
-adb -s %DEV% shell mkdir -p /sdcard/Pictures/TVPhotos
+echo.
+echo 3. Asking Android to use it as the home screen (Google's stays switched on)...
+adb -s %DEV% shell cmd package set-home-activity %OURS%
+call :check_home
+if "%HOMEOK%"=="1" goto success
 
-echo 3/4 Turning off the Google TV home screen (undo.bat turns it back on)...
-adb -s %DEV% shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
-
-echo 4/4 Opening the new home screen...
-adb -s %DEV% shell input keyevent KEYCODE_HOME
+echo    Google TV ignored that, so its home screen has to be switched off.
+echo 4. Switching off Google's home screen and checking what Home opens now...
+adb -s %DEV% shell pm disable-user --user 0 %GOOGLE%
+adb -s %DEV% shell cmd package set-home-activity %OURS%
+call :check_home
+if "%HOMEOK%"=="1" goto success
 
 echo.
-echo Done. Now drag your photo folder onto push-photos.bat.
+echo    Home would still NOT open the launcher, so the change is being undone now.
+adb -s %DEV% shell pm enable %GOOGLE%
+echo    Your normal Google TV home screen is back. Send diagnosis.txt from diagnose.bat to Claude.
+adb -s %DEV% shell input keyevent KEYCODE_HOME
 pause
+exit /b 1
+
+:success
+echo.
+echo Home now opens the photo launcher.
+adb -s %DEV% shell input keyevent KEYCODE_HOME
+echo Done. If anything looks wrong, run undo.bat.
+pause
+exit /b 0
+
+:check_home
+set HOMEOK=0
+adb -s %DEV% shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME > home-check.txt 2>&1
+findstr /c:"%OURS%" home-check.txt >nul && set HOMEOK=1
+echo    Home currently opens:
+type home-check.txt
+exit /b 0

@@ -9,11 +9,15 @@ if "%TV%"=="" set /p TV=Type your TV's IP address and press Enter:
 set DEV=%TV%:5555
 
 adb connect %DEV% >nul
-echo Turning the Google TV home screen back on...
+echo Switching the Google TV home screen back on...
 adb -s %DEV% shell pm enable com.google.android.apps.tv.launcherx
+adb -s %DEV% shell cmd package set-home-activity com.google.android.apps.tv.launcherx/.home.HomeActivity
 
-set /p REMOVE=Also remove the photo launcher? (y/n):
-if /i "%REMOVE%"=="y" adb -s %DEV% uninstall com.indika.tvlauncher
+echo.
+echo Type YES (in capitals) to also remove the photo launcher, or just press Enter to keep it installed.
+set REMOVE=
+set /p REMOVE=Remove it?
+if "%REMOVE%"=="YES" adb -s %DEV% uninstall com.indika.tvlauncher
 
 adb -s %DEV% shell input keyevent KEYCODE_HOME
 echo Done.
