@@ -1,0 +1,142 @@
+package com.indika.tvlauncher
+
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * Position 0 is the header (photo date, dots, "Your apps").
+ * Positions 1..n are the app banners.
+ */
+class AppAdapter(
+    private val onClick: (AppEntry) -> Unit,
+    private val onLongClick: (AppEntry, Int) -> Unit,
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    var apps: List<AppEntry> = emptyList()
+        private set
+
+    private var caption = ""
+    private var index = 0
+    private var total = 0
+    private var header: HeaderHolder? = null
+
+    init {
+        setHasStableIds(true)
+    }
+
+    fun submit(list: List<AppEntry>) {
+        apps = list
+        notifyDataSetChanged()
+    }
+
+    fun updateHeader(caption: String, index: Int, total: Int) {
+        this.caption = caption
+        this.index = index
+        this.total = total
+        header?.bind()
+    }
+
+    override fun getItemCount() = apps.size + 1
+    override fun getItemViewType(position: Int) = if (position == 0) TYPE_HEADER else TYPE_APP
+    override fun getItemId(position: Int): Long =
+        if (position == 0) Long.MIN_VALUE else apps[position - 1].key.hashCode().toLong()
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == TYPE_HEADER) {
+            val v = inflater.inflate(R.layout.item_header, parent, false)
+            v.layoutParams.height = (parent.resources.displayMetrics.heightPixels * 0.52f).toInt()
+            HeaderHolder(v).also { header = it }
+        } else {
+            AppHolder(inflater.inflate(R.layout.item_app, parent, false))
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (holder) {
+            is HeaderHolder -> holder.bind()
+            is AppHolder -> holder.bind(apps[position - 1], position - 1)
+        }
+    }
+
+    inner class HeaderHolder(v: View) : RecyclerView.ViewHolder(v) {
+        private val captionView: TextView = v.findViewById(R.id.caption)
+        private val dots: LinearLayout = v.findViewById(R.id.dots)
+        private val counter: TextView = v.findViewById(R.id.counter)
+
+        fun bind() {
+            captionView.text = caption
+            captionView.visibility = if (caption.isEmpty()) View.INVISIBLE else View.VISIBLE
+            if (total in 2..MAX_DOTS) {
+                counter.visibility = View.GONE
+                dots.visibility = View.VISIBLE
+                if (dots.childCount != total) {
+                    dots.removeAllViews()
+                    val size = (8 * dots.resources.displayMetrics.density).toInt()
+                    repeat(total) {
+                        dots.addView(View(dots.context).apply {
+                            setBackgroundResource(R.drawable.dot)
+                            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                                marginEnd = size
+                            }
+                        })
+                    }
+                }
+                for (i in 0 until dots.childCount) {
+                    dots.getChildAt(i).alpha = if (i == index) 1f else 0.4f
+                }
+            } else {
+                dots.visibility = View.GONE
+                counter.visibility = if (total > MAX_DOTS) View.VISIBLE else View.GONE
+                counter.text = "${index + 1} / $total"
+            }
+        }
+    }
+
+    inner class AppHolder(v: View) : RecyclerView.ViewHolder(v) {
+        private val banner: ImageView = v.findViewById(R.id.banner)
+        private val fallback: View = v.findViewById(R.id.fallback)
+        private val icon: ImageView = v.findViewById(R.id.icon)
+        private val label: TextView = v.findViewById(R.id.label)
+        private val lift = 10 * v.resources.displayMetrics.density
+
+        init {
+            v.clipToOutline = true
+            v.setOnFocusChangeListener { view, focused ->
+                val s = if (focused) 1.1f else 1f
+                view.animate().scaleX(s).scaleY(s)
+                    .translationZ(if (focused) lift else 0f)
+                    .setDuration(150).start()
+            }
+        }
+
+        fun bind(app: AppEntry, pos: Int) {
+            if (app.banner != null) {
+                banner.setImageDrawable(app.banner)
+                banner.visibility = View.VISIBLE
+                fallback.visibility = View.GONE
+            } else {
+                banner.setImageDrawable(null)
+                banner.visibility = View.GONE
+                fallback.visibility = View.VISIBLE
+                icon.setImageDrawable(app.icon)
+                label.text = app.label
+            }
+            itemView.contentDescription = app.label
+            itemView.alpha = if (app.hidden) 0.4f else 1f
+            itemView.setOnClickListener { onClick(app) }
+            itemView.setOnLongClickListener { onLongClick(app, pos); true }
+        }
+    }
+
+    private companion object {
+        const val TYPE_HEADER = 0
+        const val TYPE_APP = 1
+        const val MAX_DOTS = 10
+    }
+}

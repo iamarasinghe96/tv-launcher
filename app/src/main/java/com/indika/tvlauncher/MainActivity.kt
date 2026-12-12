@@ -1,0 +1,242 @@
+package com.indika.tvlauncher
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
+import android.widget.Toast
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+
+    private lateinit var repo: AppRepository
+    private lateinit var adapter: AppAdapter
+    private lateinit var grid: RecyclerView
+    private lateinit var layout: GridLayoutManager
+    private lateinit var rotator: PhotoRotator
+    private lateinit var dim: View
+    private val io = Executors.newSingleThreadExecutor()
+    private var showHidden = false
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = reloadApps()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        repo = AppRepository(this)
+        grid = findViewById(R.id.grid)
+        dim = findViewById(R.id.dim)
+
+        adapter = AppAdapter(onClick = ::launch, onLongClick = ::showAppMenu)
+        layout = GridLayoutManager(this, COLUMNS).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (position == 0) COLUMNS else 1
+            }
+        }
+        grid.layoutManager = layout
+        grid.adapter = adapter
+        grid.itemAnimator = null
+        grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                // Darken the photo as you move down into the app rows.
+                val offset = rv.computeVerticalScrollOffset()
+                dim.alpha = (offset / (rv.height * 0.45f)).coerceIn(0f, 0.75f)
+            }
+        })
+
+        val profile: ImageView = findViewById(R.id.profile)
+        profile.outlineProvider = ViewOutlineProvider.BACKGROUND
+        profile.clipToOutline = true
+
+        rotator = PhotoRotator(this, findViewById(R.id.photoA), findViewById(R.id.photoB), profile) { caption, index, total ->
+            adapter.updateHeader(caption, index, total)
+        }
+
+        findViewById<View>(R.id.settings).apply {
+            setOnClickListener { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+            setOnLongClickListener { showLauncherMenu(); true }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(packageReceiver, filter)
+        }
+
+        requestPhotoPermissionIfNeeded()
+        reloadApps()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        rotator.start()
+    }
+
+    override fun onStop() {
+        rotator.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(packageReceiver)
+        rotator.shutdown()
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    /** Pressing Home while already on the launcher jumps back to the top. */
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        focusApp(0)
+    }
+
+    @Deprecated("Launcher handles Back itself")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        // A launcher never closes on Back; just return to the first app.
+        focusApp(0)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        rotator.start()
+    }
+
+    private fun photoPermission() =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun requestPhotoPermissionIfNeeded() {
+        if (checkSelfPermission(photoPermission()) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(photoPermission()), 1)
+        }
+    }
+
+    private fun reloadApps() {
+        if (io.isShutdown) return
+        io.execute {
+            val list = repo.load(showHidden)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                adapter.submit(list)
+                if (currentFocus == null || !grid.hasFocus() && currentFocus?.id != R.id.settings) {
+                    focusApp(0)
+                }
+            }
+        }
+    }
+
+    private fun focusApp(i: Int) {
+        if (adapter.apps.isEmpty()) return
+        val target = i.coerceIn(0, adapter.apps.size - 1) + 1
+        if (target <= COLUMNS) grid.scrollToPosition(0) else grid.scrollToPosition(target)
+        grid.post { layout.findViewByPosition(target)?.requestFocus() }
+    }
+
+    private fun launch(app: AppEntry) = safeStart(app.launchIntent)
+
+    private fun safeStart(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Hold OK on an app to move, hide or inspect it. */
+    private fun showAppMenu(app: AppEntry, pos: Int) {
+        val options = listOf(
+            "Open",
+            "Move to front",
+            "Move left",
+            "Move right",
+            if (app.hidden) "Unhide" else "Hide",
+            "App info",
+        )
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> launch(app)
+                    1 -> moveApp(pos, 0)
+                    2 -> moveApp(pos, pos - 1)
+                    3 -> moveApp(pos, pos + 1)
+                    4 -> {
+                        repo.setHidden(app.key, !app.hidden)
+                        reloadApps()
+                    }
+                    5 -> safeStart(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.key}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+            .show()
+    }
+
+    private fun moveApp(from: Int, to: Int) {
+        val list = adapter.apps.toMutableList()
+        if (from !in list.indices || to !in list.indices || from == to) return
+        val item = list.removeAt(from)
+        list.add(to, item)
+        repo.saveOrder(list.map { it.key })
+        adapter.submit(list)
+        focusApp(to)
+    }
+
+    /** Hold OK on the settings button for launcher options. */
+    private fun showLauncherMenu() {
+        val options = arrayOf(
+            if (showHidden) "Stop showing hidden apps" else "Show hidden apps",
+            "Reload photos",
+            "Where do my photos go?",
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.app_name)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        showHidden = !showHidden
+                        reloadApps()
+                    }
+                    1 -> rotator.start()
+                    2 -> AlertDialog.Builder(this)
+                        .setTitle("Photo folder")
+                        .setMessage(
+                            "Copy photos into any of these folders on the TV:\n\n" +
+                                rotator.folders().joinToString("\n") { it.path } +
+                                "\n\nName one picture profile.jpg to use it as the round picture at the top left."
+                        )
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private companion object {
+        const val COLUMNS = 5
+    }
+}

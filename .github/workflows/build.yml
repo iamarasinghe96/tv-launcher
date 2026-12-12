@@ -1,0 +1,48 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/tv-launcher.apk
+          cp tools/*.bat dist/
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-launcher
+          path: dist/
+
+      - name: Publish as the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/* \
+            --title "Latest build" \
+            --notes "Built from ${GITHUB_SHA::7}. Download tv-launcher.apk and the three .bat files into your platform-tools folder, then run setup-tv.bat."
