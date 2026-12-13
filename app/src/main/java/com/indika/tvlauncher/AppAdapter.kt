@@ -85,6 +85,13 @@ class AppAdapter(
         }
     }
 
+    /** Today's festival greeting, shown small under the date. */
+    var festival: String = ""
+        set(value) {
+            field = value
+            header?.bind()
+        }
+
     /** Your open to-dos; they take turns with today's date in the header. */
     var tasks: List<String> = emptyList()
 
@@ -153,8 +160,9 @@ class AppAdapter(
         }
 
         fun bind() {
-            captionView.text = caption
-            captionView.visibility = if (caption.isEmpty()) View.GONE else View.VISIBLE
+            val line = if (festival.isNotEmpty()) festival else caption
+            captionView.text = line
+            captionView.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
             if (total in 2..MAX_DOTS) {
                 counter.visibility = View.GONE
                 dots.visibility = View.VISIBLE

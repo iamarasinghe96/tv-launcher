@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Bundle Sri Lankan holidays (refreshed every build)
+        run: python3 tools/holidays.py app/src/main/assets/holidays.json
+
       - name: Build
         run: gradle assembleRelease --no-daemon --stacktrace
 

@@ -5,6 +5,7 @@ title Family Home TV launcher
 
 rem ================= Settings you can change =================
 set "PHOTOS=D:\Downloads\Photos-1-001"
+set "VISION=D:\Downloads\VisionBoard"
 rem ===========================================================
 
 set "REPO=https://github.com/iamarasinghe96/tv-launcher/releases/download/latest"
@@ -156,6 +157,13 @@ if exist "%PHOTOS%\" (
 ) else (
   call :say Photo folder %PHOTOS% not found, skipping photos.
 )
+
+rem ---------- 5b. Vision board pictures ----------
+if not exist "%VISION%\" goto no_vision
+call :say Copying vision board pictures from %VISION%...
+"%ADB%" -s %DEV% shell mkdir -p /sdcard/Pictures/VisionBoard >>"%LOG%" 2>&1
+"%ADB%" -s %DEV% push --sync "%VISION%\." /sdcard/Pictures/VisionBoard/ >>"%LOG%" 2>&1
+:no_vision
 
 rem ---------- 6. Make sure Google's apps are ON ----------
 rem The old method switched them off, which can cut the TV's Wi-Fi.

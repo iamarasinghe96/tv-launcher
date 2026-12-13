@@ -58,6 +58,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".VisionBoardActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/LauncherTheme" />
+
         <service
             android:name=".HomeButtonService"
             android:exported="true"

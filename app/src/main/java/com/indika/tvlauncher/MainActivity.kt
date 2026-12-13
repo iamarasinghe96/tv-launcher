@@ -138,6 +138,13 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         rotator.start()
+        applyFestival()
+        // First time the TV is used each day: show the vision board (not in guest mode).
+        if (!VisionBoardActivity.guestMode(this) && VisionBoardActivity.files(this).isNotEmpty() &&
+            VisionBoardActivity.firstOpenToday(this)
+        ) {
+            showVisionBoard()
+        }
         mainHandler.removeCallbacks(tasksPoll)
         mainHandler.post(tasksPoll)
     }
@@ -240,6 +247,49 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private var previewUntil = 0L
+    private var previewKind: Festivals.Kind? = null
+
+    private fun applyFestival() {
+        val decor = findViewById<DecorView>(R.id.decor)
+        if (System.currentTimeMillis() < previewUntil && previewKind != null) {
+            decor.kind = previewKind
+            adapter.festival = when (previewKind) {
+                Festivals.Kind.CHRISTMAS -> "Merry Christmas"
+                Festivals.Kind.VESAK -> "Happy Vesak"
+                Festivals.Kind.AWURUDU -> "Subha Aluth Avuruddak Wewa!"
+                else -> "Full Moon Poya Day"
+            }
+            return
+        }
+        val season = Festivals.today(this)
+        decor.kind = season?.kind
+        adapter.festival = season?.greeting ?: ""
+    }
+
+    /** Shows each decoration for 20 seconds, one after another, to try them out. */
+    private fun previewDecorations() {
+        val kinds = listOf(Festivals.Kind.CHRISTMAS, Festivals.Kind.VESAK, Festivals.Kind.AWURUDU, Festivals.Kind.POYA)
+        kinds.forEachIndexed { i, k ->
+            mainHandler.postDelayed({
+                previewKind = k
+                previewUntil = System.currentTimeMillis() + 20_000
+                applyFestival()
+            }, i * 20_000L)
+        }
+        mainHandler.postDelayed({ previewUntil = 0; applyFestival() }, kinds.size * 20_000L)
+    }
+
+    private fun showVisionBoard() {
+        if (VisionBoardActivity.files(this).isEmpty()) {
+            Toast.makeText(this, "Add pictures to Pictures/VisionBoard first", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivity(Intent(this, VisionBoardActivity::class.java))
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
     }
 
     private fun clockStyle() = getSharedPreferences("launcher", MODE_PRIVATE)
@@ -365,11 +415,25 @@ class MainActivity : Activity() {
             "Reset remote buttons to normal",
             "Clock style: " + CLOCK_NAMES[clockStyle()],
             "Block browser pop-ups from apps",
+            if (VisionBoardActivity.guestMode(this)) "Guest mode: ON (turn off)" else "Guest mode: OFF (turn on)",
+            "Show the vision board now",
+            "Preview festival decorations",
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
             .setItems(options) { _, which ->
                 when (which) {
+                    8 -> {
+                        val on = !VisionBoardActivity.guestMode(this)
+                        VisionBoardActivity.setGuestMode(this, on)
+                        Toast.makeText(
+                            this,
+                            if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    9 -> showVisionBoard()
+                    10 -> previewDecorations()
                     6 -> pickClockStyle()
                     7 -> pickPopupBlocking()
                     4 -> pickAppForButton()
