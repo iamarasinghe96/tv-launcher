@@ -208,6 +208,24 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Choose an app, then press the remote button (e.g. Stan) that should open it. */
+    private fun pickAppForButton() {
+        val apps = adapter.apps
+        if (apps.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("Which app should the button open?")
+            .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
+                val app = apps[which]
+                HomeButtonService.startLearning(this, app.key)
+                Toast.makeText(
+                    this,
+                    "Now press the remote button that should open ${app.label} (e.g. Stan)",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            .show()
+    }
+
     /** Hold OK on an app to move, hide or inspect it. */
     private fun showAppMenu(app: AppEntry, pos: Int) {
         val options = listOf(
@@ -257,11 +275,18 @@ class MainActivity : Activity() {
             "Where do my photos go?",
             if (HomeButtonService.smartTubeEnabled(this)) "YouTube opens SmartTube: ON (turn off)"
             else "YouTube opens SmartTube: OFF (turn on)",
+            "Make a remote button open an app",
+            "Reset remote buttons to normal",
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
             .setItems(options) { _, which ->
                 when (which) {
+                    4 -> pickAppForButton()
+                    5 -> {
+                        HomeButtonService.clearButtons(this)
+                        Toast.makeText(this, "Remote buttons are back to normal", Toast.LENGTH_SHORT).show()
+                    }
                     3 -> {
                         val on = !HomeButtonService.smartTubeEnabled(this)
                         HomeButtonService.setSmartTubeEnabled(this, on)

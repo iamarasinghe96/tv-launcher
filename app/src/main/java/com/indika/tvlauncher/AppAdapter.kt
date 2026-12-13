@@ -92,7 +92,7 @@ class AppAdapter(
 
         fun bind() {
             captionView.text = caption
-            captionView.visibility = if (caption.isEmpty()) View.INVISIBLE else View.VISIBLE
+            captionView.visibility = if (caption.isEmpty()) View.GONE else View.VISIBLE
             if (total in 2..MAX_DOTS) {
                 counter.visibility = View.GONE
                 dots.visibility = View.VISIBLE
