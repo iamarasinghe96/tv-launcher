@@ -131,6 +131,7 @@ class MainActivity : Activity() {
         requestPhotoPermissionIfNeeded()
         takeTasksUrl(intent)
         adapter.tasks = TasksFeed.cached(this)
+        applyClockStyle()
         reloadApps()
     }
 
@@ -241,6 +242,58 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun clockStyle() = getSharedPreferences("launcher", MODE_PRIVATE)
+        .getInt("clock_style", 0).coerceIn(0, CLOCK_NAMES.size - 1)
+
+    /** 0 = digital 24-hour, 1 = digital 12-hour, 2 = analog. */
+    private fun applyClockStyle() {
+        val digital = findViewById<android.widget.TextClock>(R.id.clock)
+        val analog = findViewById<View>(R.id.analogClock)
+        when (clockStyle()) {
+            2 -> {
+                digital.visibility = View.GONE
+                analog.visibility = View.VISIBLE
+            }
+            else -> {
+                val pattern = if (clockStyle() == 1) "h:mm a" else "HH:mm"
+                digital.format12Hour = pattern
+                digital.format24Hour = pattern
+                digital.visibility = View.VISIBLE
+                analog.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun pickClockStyle() {
+        AlertDialog.Builder(this)
+            .setTitle("Clock style")
+            .setSingleChoiceItems(CLOCK_NAMES, clockStyle()) { d, which ->
+                getSharedPreferences("launcher", MODE_PRIVATE).edit().putInt("clock_style", which).apply()
+                applyClockStyle()
+                d.dismiss()
+            }
+            .show()
+    }
+
+    /** Tick the apps that shouldn't be allowed to throw you into the browser. */
+    private fun pickPopupBlocking() {
+        val apps = adapter.apps
+        if (apps.isEmpty()) return
+        val blocked = HomeButtonService.blockedApps(this).toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].key in blocked }
+        AlertDialog.Builder(this)
+            .setTitle("Block browser pop-ups from")
+            .setMultiChoiceItems(apps.map { it.label }.toTypedArray(), checked) { _, which, on ->
+                if (on) blocked.add(apps[which].key) else blocked.remove(apps[which].key)
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                HomeButtonService.setBlockedApps(this, blocked)
+                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     /** Choose an app, then press the remote button (e.g. Stan) that should open it. */
     private fun pickAppForButton() {
         val apps = adapter.apps
@@ -310,11 +363,15 @@ class MainActivity : Activity() {
             else "YouTube opens SmartTube: OFF (turn on)",
             "Make a remote button open an app",
             "Reset remote buttons to normal",
+            "Clock style: " + CLOCK_NAMES[clockStyle()],
+            "Block browser pop-ups from apps",
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
             .setItems(options) { _, which ->
                 when (which) {
+                    6 -> pickClockStyle()
+                    7 -> pickPopupBlocking()
                     4 -> pickAppForButton()
                     5 -> {
                         HomeButtonService.clearButtons(this)
@@ -351,6 +408,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TASKS_EVERY_MS = 10 * 60_000L
+        val CLOCK_NAMES = arrayOf("Digital, 24-hour", "Digital, 12-hour", "Analog")
         const val COLUMNS = 5
     }
 }

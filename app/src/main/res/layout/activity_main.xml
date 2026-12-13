@@ -136,5 +136,11 @@
             android:shadowRadius="1"
             android:textColor="#FFFFFF"
             android:textSize="32sp" />
+
+        <com.indika.tvlauncher.AnalogClockView
+            android:id="@+id/analogClock"
+            android:layout_width="76dp"
+            android:layout_height="76dp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

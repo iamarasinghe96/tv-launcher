@@ -66,10 +66,55 @@ class HomeButtonService : AccessibilityService() {
     }
 
     private fun react(pkg: String?) {
+        if (pkg == null) return
         when (pkg) {
             GOOGLE_HOME -> openLauncher(force = false)
             YOUTUBE -> openSmartTube()
         }
+        if (isOverlay(pkg)) return
+
+        // Pop-up blocker: a browser jumping in front right after a blocked app,
+        // without you asking for it, gets sent away and that app comes back.
+        if (pkg in browsers()) {
+            val from = lastApp
+            val youAsked = SystemClock.uptimeMillis() - lastUserBrowser < 5_000
+            if (from != null && from != pkg && !youAsked && from in blockedApps(this)) {
+                bounceBack(from)
+                return
+            }
+        }
+        lastApp = pkg
+    }
+
+    /** System overlays (keyboard, status bar, voice) that don't count as "the app in front". */
+    private fun isOverlay(pkg: String) =
+        pkg == "android" || pkg == "com.android.systemui" || pkg.contains("inputmethod") ||
+            pkg == "com.google.android.katniss"
+
+    private var lastApp: String? = null
+    private var lastUserBrowser = 0L
+    private var lastBounce = 0L
+    private var browserCache: Set<String> = emptySet()
+    private var browserCacheAt = 0L
+
+    private fun browsers(): Set<String> {
+        val now = SystemClock.uptimeMillis()
+        if (now - browserCacheAt > 60_000 || browserCacheAt == 0L) {
+            browserCache = browserPackages(this)
+            browserCacheAt = now
+        }
+        return browserCache
+    }
+
+    private fun bounceBack(app: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastBounce < 1_500) return
+        lastBounce = now
+        val pm = packageManager
+        val intent = pm.getLeanbackLaunchIntentForPackage(app) ?: pm.getLaunchIntentForPackage(app) ?: return
+        Log.i(TAG, "blocked a browser pop-up from $app")
+        start(intent)
+        toast("Blocked a browser pop-up from ${labelOf(app)}")
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -98,6 +143,7 @@ class HomeButtonService : AccessibilityService() {
         if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
             val pm = packageManager
             val intent = pm.getLeanbackLaunchIntentForPackage(target) ?: pm.getLaunchIntentForPackage(target)
+            if (target in browsers()) lastUserBrowser = SystemClock.uptimeMillis()
             if (intent != null) start(intent) else toast("${labelOf(target)} isn't installed")
         }
         return true
@@ -188,6 +234,47 @@ class HomeButtonService : AccessibilityService() {
 
         fun setSmartTubeEnabled(c: Context, on: Boolean) {
             prefs(c).edit().putBoolean("youtube_to_smarttube", on).apply()
+        }
+
+        /** Apps that can open web links. */
+        fun browserPackages(c: Context): Set<String> = try {
+            val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            @Suppress("DEPRECATION")
+            c.packageManager.queryIntentActivities(view, android.content.pm.PackageManager.MATCH_ALL)
+                .map { it.activityInfo.packageName }
+                .filter { it != c.packageName }
+                .toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+
+        /** Apps whose surprise browser pop-ups get blocked. TFlix is on by default. */
+        fun blockedApps(c: Context): Set<String> {
+            val p = prefs(c)
+            if (p.getBoolean(BLOCK_SET_CHOSEN, false)) return p.getStringSet(BLOCK_SET, emptySet()) ?: emptySet()
+            return findByName(c, "tflix")
+        }
+
+        fun setBlockedApps(c: Context, apps: Set<String>) {
+            prefs(c).edit().putStringSet(BLOCK_SET, apps).putBoolean(BLOCK_SET_CHOSEN, true).apply()
+        }
+
+        private const val BLOCK_SET = "popup_block"
+        private const val BLOCK_SET_CHOSEN = "popup_block_chosen"
+
+        private fun findByName(c: Context, name: String): Set<String> {
+            val pm = c.packageManager
+            val out = HashSet<String>()
+            for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
+                @Suppress("DEPRECATION")
+                for (ri in pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(cat), 0)) {
+                    if (ri.loadLabel(pm).toString().replace(" ", "").contains(name, ignoreCase = true)) {
+                        out.add(ri.activityInfo.packageName)
+                    }
+                }
+            }
+            return out
         }
 
         fun smartTubeIntent(c: Context): Intent? {
