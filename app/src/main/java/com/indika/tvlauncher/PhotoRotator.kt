@@ -33,7 +33,7 @@ class PhotoRotator(
     private val profile: ImageView,
     private val onChange: (caption: String, index: Int, total: Int) -> Unit,
 ) {
-    private class Photo(val bitmap: Bitmap, val caption: String)
+    private class Photo(val bitmap: Bitmap, val caption: String, val small: Bitmap)
 
     private val handler = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -100,6 +100,7 @@ class PhotoRotator(
                     return@post
                 }
                 crossfade(photo.bitmap)
+                Backdrop.set(front, photo.bitmap, photo.small)
                 onChange(photo.caption, idx, total)
                 handler.postDelayed(tick, INTERVAL_MS)
             }
@@ -202,7 +203,7 @@ class PhotoRotator(
         // Tall photos: show the whole picture over a soft, darkened copy of itself
         // instead of cropping off heads.
         if (bmp.height > bmp.width) bmp = letterbox(bmp, w, h)
-        return Photo(bmp, caption)
+        return Photo(bmp, caption, Backdrop.makeSmall(bmp))
     }
 
     private fun letterbox(src: Bitmap, w: Int, h: Int): Bitmap {

@@ -15,6 +15,8 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
@@ -29,6 +31,8 @@ class MainActivity : Activity() {
     private lateinit var layout: GridLayoutManager
     private lateinit var rotator: PhotoRotator
     private lateinit var dim: View
+    private lateinit var topBar: View
+    private var topBarSmall = false
     private val io = Executors.newSingleThreadExecutor()
     private var showHidden = false
 
@@ -43,6 +47,7 @@ class MainActivity : Activity() {
         repo = AppRepository(this)
         grid = findViewById(R.id.grid)
         dim = findViewById(R.id.dim)
+        topBar = findViewById(R.id.topBar)
 
         adapter = AppAdapter(
             columns = COLUMNS,
@@ -70,6 +75,19 @@ class MainActivity : Activity() {
                 // Darken the photo as you move down into the app rows.
                 val offset = rv.computeVerticalScrollOffset()
                 dim.alpha = (offset / (rv.height * 0.45f)).coerceIn(0f, 0.75f)
+                // Scrolling down shrinks the top bar out of the way; back up, it springs back.
+                val shrink = offset > 0
+                if (shrink != topBarSmall) {
+                    topBarSmall = shrink
+                    topBar.pivotX = 0f
+                    topBar.pivotY = 0f
+                    topBar.animate().cancel()
+                    topBar.animate()
+                        .scaleX(if (shrink) 0.78f else 1f).scaleY(if (shrink) 0.78f else 1f)
+                        .setInterpolator(if (shrink) DecelerateInterpolator() else OvershootInterpolator(2.5f))
+                        .setDuration(if (shrink) 220 else 380)
+                        .start()
+                }
             }
         })
 
@@ -77,28 +95,26 @@ class MainActivity : Activity() {
         profile.outlineProvider = ViewOutlineProvider.BACKGROUND
         profile.clipToOutline = true
 
+        Backdrop.layers = listOf(findViewById<ImageView>(R.id.photoA), findViewById<ImageView>(R.id.photoB))
         rotator = PhotoRotator(this, findViewById(R.id.photoA), findViewById(R.id.photoB), profile) { caption, index, total ->
             adapter.updateHeader(caption, index, total)
         }
 
         val settings = findViewById<View>(R.id.settings)
         val homePill = findViewById<View>(R.id.homePill)
-        settings.setOnClickListener { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+        settings.setOnClickListener { Glass.press(it, TOP_SCALE); safeStart(Intent(Settings.ACTION_SETTINGS)) }
         settings.setOnLongClickListener { showLauncherMenu(); true }
-        homePill.setOnClickListener { focusApp(0) }
+        homePill.setOnClickListener { Glass.press(it, TOP_SCALE); focusApp(0) }
         val profileBox = findViewById<View>(R.id.profileBox)
-        profileBox.setOnClickListener { showLauncherMenu() }
+        profileBox.setOnClickListener { Glass.press(it, TOP_SCALE); showLauncherMenu() }
 
-        // Top bar buttons: grow a little when selected, and Down goes back to the apps.
-        val lift = 1.1f
-        val restAlpha = 0.5f // see-through until selected
+        // Top bar buttons: liquid glass that swells with a bounce when selected,
+        // floats on a soft shadow, and Down goes back to the apps.
+        val dp = resources.displayMetrics.density
         for (b in listOf(profileBox, homePill, settings)) {
-            b.alpha = restAlpha
-            b.setOnFocusChangeListener { v, focused ->
-                val s = if (focused) lift else 1f
-                v.animate().scaleX(s).scaleY(s).alpha(if (focused) 1f else restAlpha)
-                    .setDuration(150).start()
-            }
+            Glass.round(b, -1f)
+            b.elevation = 6 * dp
+            b.setOnFocusChangeListener { v, focused -> Glass.select(v, focused, TOP_SCALE, 6 * dp) }
             b.setOnKeyListener { _, keyCode, event ->
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (event.action == KeyEvent.ACTION_DOWN) focusApp(0)
@@ -320,6 +336,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        const val TOP_SCALE = 1.1f
         const val COLUMNS = 5
     }
 }

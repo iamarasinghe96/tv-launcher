@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- An app tile: a slab of liquid glass with the app's logo, see-through, on it. -->
 <com.indika.tvlauncher.AspectFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="12dp"
-    android:background="@drawable/glass_tile_bg"
     android:clickable="true"
-    android:focusable="true"
-    android:foreground="@drawable/glass_tile_overlay">
+    android:focusable="true">
+
+    <com.indika.tvlauncher.GlassView
+        android:id="@+id/glass"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <ImageView
         android:id="@+id/banner"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_margin="5dp"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop" />
 
@@ -37,7 +42,16 @@
             android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:shadowColor="#80000000"
+            android:shadowDy="1"
+            android:shadowRadius="3"
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
     </LinearLayout>
+
+    <!-- The glass rim again, on top of the logo, like light catching the edge -->
+    <com.indika.tvlauncher.GlassView
+        android:id="@+id/rim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </com.indika.tvlauncher.AspectFrameLayout>
