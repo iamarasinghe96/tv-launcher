@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#0F2027" android:orientation="vertical" android:padding="48dp">
+
+    <TextView
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Cameras" android:textColor="#FFF" android:textSize="32sp" android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/emptyText"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="No cameras yet. Add one with its local IP address and password."
+        android:textColor="#BBB" android:textSize="18sp" />
+
+    <ListView
+        android:id="@+id/cameraList"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="16dp"
+        android:divider="#22FFFFFF" android:dividerHeight="1dp"
+        android:listSelector="@drawable/focus_bg" />
+
+    <LinearLayout
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:orientation="horizontal">
+        <Button android:id="@+id/btnAdd" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="+ Add camera" />
+        <Button android:id="@+id/btnDone" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginStart="16dp" android:text="Done" />
+    </LinearLayout>
+</LinearLayout>

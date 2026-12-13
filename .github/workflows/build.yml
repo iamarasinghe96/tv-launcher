@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/tv-launcher.apk
+          cp homecam/build/outputs/apk/release/homecam-release.apk dist/homecam.apk
           cp tools/*.bat dist/
           ls -la dist
 

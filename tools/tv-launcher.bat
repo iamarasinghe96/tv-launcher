@@ -136,6 +136,17 @@ goto finish_fail
 findstr /i "tube teamsmart liskovsoft" "%TMPF%" >>"%LOG%"
 findstr /i "teamsmart liskovsoft smarttube" "%TMPF%" >nul || call :say Note: SmartTube was not found on the TV, so YouTube will open normally.
 
+rem ---------- 4b. Home Cam, the camera viewer app ----------
+call :say Getting the newest Home Cam...
+curl -fsSL -o "%~dp0homecam.apk.new" "%REPO%/homecam.apk" >>"%LOG%" 2>&1
+if exist "%~dp0homecam.apk.new" move /y "%~dp0homecam.apk.new" "%~dp0homecam.apk" >nul
+if not exist "%~dp0homecam.apk" goto no_homecam
+call :say Installing Home Cam on the TV, this one is bigger and takes a minute...
+"%ADB%" -s %DEV% install -r "%~dp0homecam.apk" >"%TMPF%" 2>&1
+type "%TMPF%" >>"%LOG%"
+findstr /c:"Success" "%TMPF%" >nul && (call :say    Home Cam installed.) || (call :say    Home Cam could not be installed, see the log. The launcher is not affected.)
+:no_homecam
+
 rem ---------- 5. Photos ----------
 if exist "%PHOTOS%\" (
   call :say Copying new photos from %PHOTOS%...
