@@ -9,14 +9,15 @@
     android:paddingStart="10dp"
     android:paddingBottom="2dp">
 
-    <TextView
-        android:id="@+id/caption"
+    <!-- Today's date, kept up to date by the TV's clock -->
+    <TextClock
+        android:id="@+id/today"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
         android:fontFamily="@font/pacifico"
+        android:format12Hour="EEEE, d MMMM"
+        android:format24Hour="EEEE, d MMMM"
         android:includeFontPadding="false"
-        android:maxLines="1"
         android:paddingEnd="8dp"
         android:shadowColor="#B3000000"
         android:shadowDx="4"
@@ -24,6 +25,21 @@
         android:shadowRadius="1"
         android:textColor="#FFFFFF"
         android:textSize="44sp" />
+
+    <!-- When the photo on screen was taken -->
+    <TextView
+        android:id="@+id/caption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:shadowColor="#B3000000"
+        android:shadowDx="2"
+        android:shadowDy="2"
+        android:shadowRadius="1"
+        android:textColor="#E6FFFFFF"
+        android:textSize="16sp" />
 
     <!-- Photo counter and dots: kept for the code, not shown. -->
     <FrameLayout

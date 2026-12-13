@@ -186,7 +186,7 @@ class PhotoRotator(
                 ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
             if (taken != null) {
                 val date = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(taken)
-                if (date != null) caption = SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(date)
+                if (date != null) caption = "Photo taken " + SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(date)
             }
         } catch (_: Exception) {
         }
