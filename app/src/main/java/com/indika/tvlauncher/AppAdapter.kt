@@ -124,6 +124,10 @@ class AppAdapter(
         private val icon: ImageView = v.findViewById(R.id.icon)
         private val label: TextView = v.findViewById(R.id.label)
         private val lift = 10 * v.resources.displayMetrics.density
+        private var hidden = false
+
+        // See-through while resting so the photo shows through; solid when selected.
+        private fun restAlpha() = if (hidden) 0.3f else 0.55f
 
         init {
             v.clipToOutline = true
@@ -140,6 +144,7 @@ class AppAdapter(
             v.setOnFocusChangeListener { view, focused ->
                 val s = if (focused) 1.08f else 1f
                 view.animate().scaleX(s).scaleY(s)
+                    .alpha(if (focused) 1f else restAlpha())
                     .translationZ(if (focused) lift else 0f)
                     .setDuration(160).start()
                 if (focused && bindingAdapterPosition in 1..columns) onFirstRowFocused()
@@ -159,7 +164,8 @@ class AppAdapter(
                 label.text = app.label
             }
             itemView.contentDescription = app.label
-            itemView.alpha = if (app.hidden) 0.4f else 1f
+            hidden = app.hidden
+            itemView.alpha = if (itemView.hasFocus()) 1f else restAlpha()
             itemView.setOnClickListener { onClick(app) }
             itemView.setOnLongClickListener { onLongClick(app, pos); true }
         }
