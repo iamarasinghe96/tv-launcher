@@ -54,11 +54,27 @@ class AppAdapter(
         val inflater = LayoutInflater.from(parent.context)
         return if (viewType == TYPE_HEADER) {
             val v = inflater.inflate(R.layout.item_header, parent, false)
-            v.layoutParams.height = (parent.resources.displayMetrics.heightPixels * 0.52f).toInt()
+            v.layoutParams.height = headerHeight(parent)
             HeaderHolder(v).also { header = it }
         } else {
             AppHolder(inflater.inflate(R.layout.item_app, parent, false))
         }
+    }
+
+    /**
+     * The photo area fills the screen except for exactly one row of apps at the
+     * bottom, so the other rows stay hidden until you scroll down.
+     */
+    private fun headerHeight(parent: ViewGroup): Int {
+        val dm = parent.resources.displayMetrics
+        val screenW = if (parent.width > 0) parent.width else dm.widthPixels
+        val screenH = if (parent.height > 0) parent.height else dm.heightPixels
+        val usableW = screenW - parent.paddingLeft - parent.paddingRight
+        val margin = 12 * dm.density * 2          // tile margin, both sides
+        val tileH = (usableW / columns - margin) * 9f / 16f
+        val rowH = tileH + margin
+        val bottomGap = 36 * dm.density           // breathing room under the row
+        return (screenH - rowH - bottomGap).toInt().coerceAtLeast(screenH / 2)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
