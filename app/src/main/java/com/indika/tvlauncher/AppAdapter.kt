@@ -73,8 +73,9 @@ class AppAdapter(
         val margin = 12 * dm.density * 2          // tile margin, both sides
         val tileH = (usableW / columns - margin) * 9f / 16f
         val rowH = tileH + margin
-        val bottomGap = 36 * dm.density           // breathing room under the row
-        return (screenH - rowH - bottomGap).toInt().coerceAtLeast(screenH / 2)
+        // The row sits right at the bottom edge (its own margin gives the gap),
+        // so the next row starts below the screen and none of it peeks in.
+        return kotlin.math.ceil(screenH - rowH).toInt().coerceAtLeast(screenH / 2)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {

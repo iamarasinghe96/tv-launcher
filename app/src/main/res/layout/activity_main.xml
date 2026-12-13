@@ -54,7 +54,6 @@
         android:descendantFocusability="afterDescendants"
         android:paddingStart="48dp"
         android:paddingEnd="48dp"
-        android:paddingBottom="48dp"
         android:scrollbars="none" />
 
     <!-- Top bar: profile, Home, settings, clock -->
@@ -128,9 +127,14 @@
             android:id="@+id/clock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:shadowColor="#99000000"
-            android:shadowRadius="6"
+            android:fontFamily="@font/pacifico"
+            android:includeFontPadding="false"
+            android:paddingEnd="6dp"
+            android:shadowColor="#B3000000"
+            android:shadowDx="3"
+            android:shadowDy="3"
+            android:shadowRadius="1"
             android:textColor="#FFFFFF"
-            android:textSize="26sp" />
+            android:textSize="32sp" />
     </LinearLayout>
 </FrameLayout>
