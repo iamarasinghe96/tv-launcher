@@ -131,6 +131,11 @@ goto finish_fail
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.READ_EXTERNAL_STORAGE >>"%LOG%" 2>&1
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.READ_MEDIA_IMAGES >>"%LOG%" 2>&1
 
+>>"%LOG%" echo --- YouTube and SmartTube apps on the TV ---
+"%ADB%" -s %DEV% shell pm list packages > "%TMPF%" 2>&1
+findstr /i "tube teamsmart liskovsoft" "%TMPF%" >>"%LOG%"
+findstr /i "teamsmart liskovsoft smarttube" "%TMPF%" >nul || call :say Note: SmartTube was not found on the TV, so YouTube will open normally.
+
 rem ---------- 5. Photos ----------
 if exist "%PHOTOS%\" (
   call :say Copying new photos from %PHOTOS%...
