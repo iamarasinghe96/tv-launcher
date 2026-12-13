@@ -186,26 +186,14 @@ class AppAdapter(
         private val fallback: View = v.findViewById(R.id.fallback)
         private val icon: ImageView = v.findViewById(R.id.icon)
         private val label: TextView = v.findViewById(R.id.label)
-        private val dp = v.resources.displayMetrics.density
-        private val lift = 10 * dp
+        private val lift = 10 * v.resources.displayMetrics.density
         private var hidden = false
 
-        // The logo stays see-through, even when selected, so the glass and photo show.
-        private fun logoAlpha(selected: Boolean) = when {
-            hidden -> if (selected) 0.5f else 0.25f
-            selected -> 0.8f
-            else -> 0.45f
-        }
+        // See-through while resting so the photo shows through; solid when selected.
+        private fun restAlpha() = if (hidden) 0.2f else 0.35f
 
         init {
-            v.findViewById<GlassView>(R.id.glass).cornerRadius = 16 * dp
-            v.findViewById<GlassView>(R.id.rim).apply {
-                cornerRadius = 16 * dp
-                rimOnly = true
-            }
-            Glass.round(banner, 12 * dp)
-            Glass.round(v, 16 * dp)
-            v.elevation = 4 * dp
+            v.clipToOutline = true
             // Up from the first row of apps goes to the top bar.
             v.setOnKeyListener { _, keyCode, event ->
                 val pos = bindingAdapterPosition
@@ -217,10 +205,11 @@ class AppAdapter(
                 }
             }
             v.setOnFocusChangeListener { view, focused ->
-                Glass.select(view, focused, 1.05f, lift)
-                val a = logoAlpha(focused)
-                banner.animate().alpha(a).setDuration(200).start()
-                fallback.animate().alpha(a).setDuration(200).start()
+                val s = if (focused) 1.08f else 1f
+                view.animate().scaleX(s).scaleY(s)
+                    .alpha(if (focused) 1f else restAlpha())
+                    .translationZ(if (focused) lift else 0f)
+                    .setDuration(160).start()
                 if (focused && bindingAdapterPosition in 1..columns) onFirstRowFocused()
             }
         }
@@ -239,13 +228,8 @@ class AppAdapter(
             }
             itemView.contentDescription = app.label
             hidden = app.hidden
-            val a = logoAlpha(itemView.isFocused)
-            banner.alpha = a
-            fallback.alpha = a
-            itemView.setOnClickListener { view ->
-                Glass.press(view, 1.05f)
-                view.postDelayed({ onClick(app) }, 140)
-            }
+            itemView.alpha = if (itemView.hasFocus()) 1f else restAlpha()
+            itemView.setOnClickListener { onClick(app) }
             itemView.setOnLongClickListener { onLongClick(app, pos); true }
         }
     }
