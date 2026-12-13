@@ -91,10 +91,13 @@ class MainActivity : Activity() {
 
         // Top bar buttons: grow a little when selected, and Down goes back to the apps.
         val lift = 1.1f
+        val restAlpha = 0.5f // see-through until selected
         for (b in listOf(profileBox, homePill, settings)) {
+            b.alpha = restAlpha
             b.setOnFocusChangeListener { v, focused ->
                 val s = if (focused) lift else 1f
-                v.animate().scaleX(s).scaleY(s).setDuration(150).start()
+                v.animate().scaleX(s).scaleY(s).alpha(if (focused) 1f else restAlpha)
+                    .setDuration(150).start()
             }
             b.setOnKeyListener { _, keyCode, event ->
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {

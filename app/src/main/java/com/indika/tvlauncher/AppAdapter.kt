@@ -128,7 +128,7 @@ class AppAdapter(
         private var hidden = false
 
         // See-through while resting so the photo shows through; solid when selected.
-        private fun restAlpha() = if (hidden) 0.3f else 0.55f
+        private fun restAlpha() = if (hidden) 0.2f else 0.35f
 
         init {
             v.clipToOutline = true
