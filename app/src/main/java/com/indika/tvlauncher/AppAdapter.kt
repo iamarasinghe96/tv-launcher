@@ -85,10 +85,72 @@ class AppAdapter(
         }
     }
 
+    /** Your open to-dos; they take turns with today's date in the header. */
+    var tasks: List<String> = emptyList()
+
     inner class HeaderHolder(v: View) : RecyclerView.ViewHolder(v) {
         private val captionView: TextView = v.findViewById(R.id.caption)
         private val dots: LinearLayout = v.findViewById(R.id.dots)
         private val counter: TextView = v.findViewById(R.id.counter)
+        private val today: View = v.findViewById(R.id.today)
+        private val task: TextView = v.findViewById(R.id.task)
+        private val shift = 36 * v.resources.displayMetrics.density
+
+        /** -1 = showing the date; otherwise the index of the to-do on screen. */
+        private var step = -1
+
+        private val cycle = object : Runnable {
+            override fun run() {
+                advance()
+                itemView.postDelayed(this, if (step == -1) DATE_MS else TASK_MS)
+            }
+        }
+
+        init {
+            v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    view.removeCallbacks(cycle)
+                    view.postDelayed(cycle, DATE_MS)
+                }
+
+                override fun onViewDetachedFromWindow(view: View) {
+                    view.removeCallbacks(cycle)
+                }
+            })
+        }
+
+        private fun advance() {
+            val list = tasks
+            val next = if (list.isEmpty() || step + 1 >= list.size) -1 else step + 1
+            when {
+                next == -1 && step == -1 -> return
+                next == -1 -> swap(task, today)
+                step == -1 -> {
+                    task.text = list[next]
+                    swap(today, task)
+                }
+                else -> swap(task, task, list[next])
+            }
+            step = next
+        }
+
+        /** Slide [out] up and away, then bring [into] up from below with a small bounce. */
+        private fun swap(out: View, into: View, newText: String? = null) {
+            out.animate().cancel()
+            out.animate().translationY(-shift).alpha(0f).setDuration(260)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction {
+                    if (out !== into) out.visibility = View.INVISIBLE
+                    if (newText != null) task.text = newText
+                    into.visibility = View.VISIBLE
+                    into.translationY = shift
+                    into.alpha = 0f
+                    into.animate().translationY(0f).alpha(1f).setDuration(420)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                        .start()
+                }
+                .start()
+        }
 
         fun bind() {
             captionView.text = caption
@@ -192,5 +254,7 @@ class AppAdapter(
         const val TYPE_HEADER = 0
         const val TYPE_APP = 1
         const val MAX_DOTS = 10
+        const val DATE_MS = 8_000L
+        const val TASK_MS = 5_000L
     }
 }

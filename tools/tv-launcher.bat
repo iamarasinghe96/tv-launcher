@@ -179,6 +179,15 @@ timeout /t 2 /nobreak >nul
 call :run "%ADB%" -s %DEV% shell settings put secure enabled_accessibility_services %NEW%
 call :run "%ADB%" -s %DEV% shell settings put secure accessibility_enabled 1
 
+rem ---------- 7b. Google Tasks link, if you have one ----------
+if not exist "%~dp0tasks-url.txt" goto no_tasks
+set "TASKS="
+set /p TASKS=<"%~dp0tasks-url.txt"
+if not defined TASKS goto no_tasks
+call :say Sending your Google Tasks link to the launcher...
+"%ADB%" -s %DEV% shell am start -n %PKG%/.MainActivity --es tasks_url '%TASKS%' >>"%LOG%" 2>&1
+:no_tasks
+
 rem ---------- 8. Test it ----------
 call :say Testing: opening Google's home screen and checking the photos replace it...
 "%ADB%" -s %DEV% logcat -c >nul 2>&1

@@ -33,6 +33,13 @@ class MainActivity : Activity() {
     private lateinit var dim: View
     private lateinit var topBar: View
     private var topBarSmall = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tasksPoll = object : Runnable {
+        override fun run() {
+            refreshTasks()
+            mainHandler.postDelayed(this, TASKS_EVERY_MS)
+        }
+    }
     private val io = Executors.newSingleThreadExecutor()
     private var showHidden = false
 
@@ -138,17 +145,39 @@ class MainActivity : Activity() {
         }
 
         requestPhotoPermissionIfNeeded()
+        takeTasksUrl(intent)
+        adapter.tasks = TasksFeed.cached(this)
         reloadApps()
     }
 
     override fun onStart() {
         super.onStart()
         rotator.start()
+        mainHandler.removeCallbacks(tasksPoll)
+        mainHandler.post(tasksPoll)
     }
 
     override fun onStop() {
         rotator.stop()
+        mainHandler.removeCallbacks(tasksPoll)
         super.onStop()
+    }
+
+    /** The setup file on the PC sends the private Google Tasks link this way. */
+    private fun takeTasksUrl(i: Intent?) {
+        val url = i?.getStringExtra("tasks_url") ?: return
+        if (url.startsWith("https://")) {
+            TasksFeed.setUrl(this, url)
+            refreshTasks()
+        }
+    }
+
+    private fun refreshTasks() {
+        if (io.isShutdown || !TasksFeed.hasUrl(this)) return
+        io.execute {
+            val list = TasksFeed.fetch(this) ?: return@execute
+            runOnUiThread { if (!isDestroyed) adapter.tasks = list }
+        }
     }
 
     override fun onDestroy() {
@@ -161,6 +190,7 @@ class MainActivity : Activity() {
     /** Pressing Home while already on the launcher jumps back to the top. */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        takeTasksUrl(intent)
         focusApp(0)
     }
 
@@ -337,6 +367,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TOP_SCALE = 1.1f
+        const val TASKS_EVERY_MS = 10 * 60_000L
         const val COLUMNS = 5
     }
 }
