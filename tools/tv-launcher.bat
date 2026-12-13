@@ -148,6 +148,13 @@ call :say Making sure Google's home and setup apps are switched on...
 "%ADB%" -s %DEV% shell pm enable %GOOGLE% >>"%LOG%" 2>&1
 
 rem ---------- 7. Turn on the Home-button helper ----------
+call :say Allowing the launcher to start by itself, which TCL blocks by default...
+call :run "%ADB%" -s %DEV% shell appops set %PKG% android:auto_start allow
+call :run "%ADB%" -s %DEV% shell appops set %PKG% RUN_ANY_IN_BACKGROUND allow
+call :run "%ADB%" -s %DEV% shell cmd deviceidle whitelist +%PKG%
+"%ADB%" -s %DEV% shell appops get %PKG% >"%TMPF%" 2>&1
+findstr /c:"APP_AUTO_START" "%TMPF%" >>"%LOG%"
+
 call :say Turning on the Home-button helper...
 "%ADB%" -s %DEV% shell settings get secure enabled_accessibility_services >"%TMPF%" 2>&1
 set "BEFORE="
@@ -161,6 +168,9 @@ if "%BEFORE%"=="" set "NEW=%SERVICE%"
 if "%BEFORE%"=="null" set "NEW=%SERVICE%"
 echo %BEFORE% | findstr /c:"%SERVICE%" >nul
 if errorlevel 1 if not "%NEW%"=="%SERVICE%" set "NEW=%BEFORE%:%SERVICE%"
+rem Switch it off for a moment so the TV re-checks it with the new permission.
+"%ADB%" -s %DEV% shell settings delete secure enabled_accessibility_services >>"%LOG%" 2>&1
+timeout /t 2 /nobreak >nul
 call :run "%ADB%" -s %DEV% shell settings put secure enabled_accessibility_services %NEW%
 call :run "%ADB%" -s %DEV% shell settings put secure accessibility_enabled 1
 
