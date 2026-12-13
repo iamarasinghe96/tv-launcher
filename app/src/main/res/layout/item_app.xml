@@ -2,11 +2,11 @@
 <com.indika.tvlauncher.AspectFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="10dp"
-    android:background="@drawable/card_bg"
+    android:layout_margin="12dp"
+    android:background="@drawable/glass_tile_bg"
     android:clickable="true"
     android:focusable="true"
-    android:foreground="@drawable/card_focus">
+    android:foreground="@drawable/glass_tile_overlay">
 
     <ImageView
         android:id="@+id/banner"

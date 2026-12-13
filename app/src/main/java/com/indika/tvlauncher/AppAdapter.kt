@@ -18,7 +18,8 @@ class AppAdapter(
     private val onClick: (AppEntry) -> Unit,
     private val onLongClick: (AppEntry, Int) -> Unit,
     private val onUpFromFirstRow: () -> Unit,
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private val onFirstRowFocused: () -> Unit,
+): RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var apps: List<AppEntry> = emptyList()
         private set
@@ -121,10 +122,11 @@ class AppAdapter(
                 }
             }
             v.setOnFocusChangeListener { view, focused ->
-                val s = if (focused) 1.1f else 1f
+                val s = if (focused) 1.08f else 1f
                 view.animate().scaleX(s).scaleY(s)
                     .translationZ(if (focused) lift else 0f)
-                    .setDuration(150).start()
+                    .setDuration(160).start()
+                if (focused && bindingAdapterPosition in 1..columns) onFirstRowFocused()
             }
         }
 

@@ -48,7 +48,14 @@ class MainActivity : Activity() {
             columns = COLUMNS,
             onClick = ::launch,
             onLongClick = ::showAppMenu,
-            onUpFromFirstRow = { findViewById<View>(R.id.homePill).requestFocus() },
+            onUpFromFirstRow = {
+                grid.smoothScrollToPosition(0)
+                findViewById<View>(R.id.homePill).requestFocus()
+            },
+            // Back on the first row of apps: scroll up so the photo shows again.
+            onFirstRowFocused = {
+                if (grid.computeVerticalScrollOffset() > 0) grid.post { grid.smoothScrollToPosition(0) }
+            },
         )
         layout = GridLayoutManager(this, COLUMNS).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -79,11 +86,12 @@ class MainActivity : Activity() {
         settings.setOnClickListener { safeStart(Intent(Settings.ACTION_SETTINGS)) }
         settings.setOnLongClickListener { showLauncherMenu(); true }
         homePill.setOnClickListener { focusApp(0) }
-        profile.setOnClickListener { showLauncherMenu() }
+        val profileBox = findViewById<View>(R.id.profileBox)
+        profileBox.setOnClickListener { showLauncherMenu() }
 
         // Top bar buttons: grow a little when selected, and Down goes back to the apps.
         val lift = 1.1f
-        for (b in listOf(profile, homePill, settings)) {
+        for (b in listOf(profileBox, homePill, settings)) {
             b.setOnFocusChangeListener { v, focused ->
                 val s = if (focused) lift else 1f
                 v.animate().scaleX(s).scaleY(s).setDuration(150).start()

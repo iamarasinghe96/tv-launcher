@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Liquid glass pill: frosted body, bright rim, sheen on the top half. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape>
+                    <corners android:radius="28dp" />
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#D9F5F7FA"
+                        android:endColor="#F2FFFFFF"
+                        android:startColor="#FFFFFFFF" />
+                </shape>
+            </item>
+            <item android:bottom="28dp" android:left="10dp" android:right="10dp" android:top="3dp">
+                <shape>
+                    <corners android:radius="24dp" />
+                    <gradient android:angle="270" android:endColor="#00FFFFFF" android:startColor="#CCFFFFFF" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <corners android:radius="28dp" />
+                    <stroke android:width="2dp" android:color="#FFFFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item>
+                <shape>
+                    <corners android:radius="28dp" />
+                    <gradient
+                        android:angle="270"
+                        android:centerColor="#14FFFFFF"
+                        android:endColor="#29FFFFFF"
+                        android:startColor="#3DFFFFFF" />
+                </shape>
+            </item>
+            <item android:bottom="28dp" android:left="10dp" android:right="10dp" android:top="3dp">
+                <shape>
+                    <corners android:radius="24dp" />
+                    <gradient android:angle="270" android:endColor="#00FFFFFF" android:startColor="#38FFFFFF" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <corners android:radius="28dp" />
+                    <stroke android:width="1dp" android:color="#73FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>
