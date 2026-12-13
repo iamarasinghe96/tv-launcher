@@ -7,4 +7,4 @@
     android:canRetrieveWindowContent="false"
     android:description="@string/a11y_description"
     android:notificationTimeout="0"
-    android:packageNames="com.google.android.apps.tv.launcherx" />
+    android:packageNames="com.google.android.apps.tv.launcherx,com.google.android.youtube.tv" />

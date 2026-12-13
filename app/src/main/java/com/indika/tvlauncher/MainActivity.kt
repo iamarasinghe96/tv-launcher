@@ -188,7 +188,17 @@ class MainActivity : Activity() {
         grid.post { layout.findViewByPosition(target)?.requestFocus() }
     }
 
-    private fun launch(app: AppEntry) = safeStart(app.launchIntent)
+    private fun launch(app: AppEntry) {
+        // The YouTube tile opens SmartTube straight away when that option is on.
+        if (app.key == HomeButtonService.YOUTUBE && HomeButtonService.smartTubeEnabled(this)) {
+            val tube = HomeButtonService.smartTubeIntent(this)
+            if (tube != null) {
+                safeStart(tube.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            }
+        }
+        safeStart(app.launchIntent)
+    }
 
     private fun safeStart(intent: Intent) {
         try {
@@ -245,11 +255,23 @@ class MainActivity : Activity() {
             if (showHidden) "Stop showing hidden apps" else "Show hidden apps",
             "Reload photos",
             "Where do my photos go?",
+            if (HomeButtonService.smartTubeEnabled(this)) "YouTube opens SmartTube: ON (turn off)"
+            else "YouTube opens SmartTube: OFF (turn on)",
         )
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
             .setItems(options) { _, which ->
                 when (which) {
+                    3 -> {
+                        val on = !HomeButtonService.smartTubeEnabled(this)
+                        HomeButtonService.setSmartTubeEnabled(this, on)
+                        val msg = when {
+                            !on -> "YouTube will open normally"
+                            HomeButtonService.smartTubeIntent(this) == null -> "SmartTube isn't installed yet"
+                            else -> "YouTube will open SmartTube"
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    }
                     0 -> {
                         showHidden = !showHidden
                         reloadApps()
