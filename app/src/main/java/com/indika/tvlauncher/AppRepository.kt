@@ -60,6 +60,14 @@ class AppRepository(private val ctx: Context) {
         scan(Intent.CATEGORY_LEANBACK_LAUNCHER, userAppsOnly = false)
         scan(Intent.CATEGORY_LAUNCHER, userAppsOnly = true)
 
+        // SmartTube's tile wears the banner of the YouTube app installed on this TV.
+        val tubePkg = HomeButtonService.smartTubeIntent(ctx)?.component?.packageName
+        val tube = tubePkg?.let { found[it] }
+        if (tube != null) {
+            val ytBanner = youTubeBanner(pm)
+            if (ytBanner != null) found[tube.key] = tube.copy(banner = ytBanner)
+        }
+
         val rank = savedOrder().withIndex().associate { it.value to it.index }
         return found.values.sortedWith(
             compareBy<AppEntry>({ rank[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() })
@@ -76,6 +84,14 @@ class AppRepository(private val ctx: Context) {
         val set = hiddenSet().toMutableSet()
         if (hide) set.add(key) else set.remove(key)
         prefs.edit().putStringSet(KEY_HIDDEN, set).apply()
+    }
+
+    private fun youTubeBanner(pm: PackageManager): Drawable? = try {
+        val launch = pm.getLeanbackLaunchIntentForPackage(HomeButtonService.YOUTUBE)
+        val ai = launch?.let { pm.resolveActivity(it, 0)?.activityInfo }
+        ai?.loadBanner(pm) ?: pm.getApplicationBanner(HomeButtonService.YOUTUBE)
+    } catch (_: Exception) {
+        null
     }
 
     private fun savedOrder(): List<String> =
