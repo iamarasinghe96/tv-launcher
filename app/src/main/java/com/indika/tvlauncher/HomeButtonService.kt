@@ -3,29 +3,70 @@ package com.indika.tvlauncher
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
 /**
  * Background helper (an accessibility service) that:
  *
- * 1. Makes Home open this launcher while Google's home screen stays switched on:
- *    the remote's Home button is caught, and whenever Google's home screen comes
- *    to the front anyway (Back from an app, start-up) this launcher opens over it.
- * 2. Opens SmartTube whenever the YouTube app opens (remote button, tile, voice),
- *    if SmartTube is installed and the option is on.
+ * 1. Keeps this launcher as the home screen while Google's stays switched on:
+ *    the remote's Home button opens it, and whenever Google's home screen is in
+ *    front (Back from an app, after a restart) this launcher opens over it.
+ * 2. Opens SmartTube whenever YouTube is in front, if SmartTube is installed and
+ *    the option is on.
+ * 3. Lets remote app buttons you've set up open the app you chose.
+ *
+ * Besides reacting to window changes, it checks which app is in front every two
+ * seconds, because Google's home screen does not always announce itself (for
+ * example while the TV is starting up).
  *
  * Nothing in the system is disabled. Turning this service off restores normal behaviour.
  */
 class HomeButtonService : AccessibilityService() {
 
+    private val handler = Handler(Looper.getMainLooper())
     private var lastHome = 0L
     private var lastTube = 0L
 
+    private val watcher = object : Runnable {
+        override fun run() {
+            checkFront()
+            handler.postDelayed(this, WATCH_MS)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Log.i(TAG, "helper connected")
+        handler.removeCallbacks(watcher)
+        handler.postDelayed(watcher, WATCH_MS)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(watcher)
+        super.onDestroy()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        when (event.packageName?.toString()) {
+        react(event.packageName?.toString())
+    }
+
+    private fun checkFront() {
+        val pkg = try {
+            rootInActiveWindow?.packageName?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        react(pkg)
+    }
+
+    private fun react(pkg: String?) {
+        when (pkg) {
             GOOGLE_HOME -> openLauncher(force = false)
             YOUTUBE -> openSmartTube()
         }
@@ -46,6 +87,7 @@ class HomeButtonService : AccessibilityService() {
         if (learning != null && System.currentTimeMillis() < learnUntil) {
             if (event.action == KeyEvent.ACTION_UP) {
                 p.edit().putString("$MAP_PREFIX$code", learning).remove(LEARN_TARGET).apply()
+                Log.i(TAG, "button $code now opens $learning")
                 toast("Done: that button now opens ${labelOf(learning)}")
             }
             return true
@@ -61,6 +103,38 @@ class HomeButtonService : AccessibilityService() {
         return true
     }
 
+    override fun onInterrupt() {}
+
+    private fun openLauncher(force: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastHome < 1_500) return
+        lastHome = now
+        Log.i(TAG, "opening launcher over Google home")
+        start(Intent(this, MainActivity::class.java))
+    }
+
+    private fun openSmartTube() {
+        if (!smartTubeEnabled(this)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTube < 1_500) return
+        val intent = smartTubeIntent(this)
+        if (intent == null) {
+            Log.i(TAG, "YouTube in front but SmartTube not found")
+            return
+        }
+        lastTube = now
+        Log.i(TAG, "opening SmartTube instead of YouTube")
+        start(intent)
+    }
+
+    private fun start(intent: Intent) {
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+        } catch (e: Exception) {
+            Log.w(TAG, "could not open $intent", e)
+        }
+    }
+
     private fun toast(text: String) {
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
     }
@@ -71,36 +145,13 @@ class HomeButtonService : AccessibilityService() {
         pkg
     }
 
-    override fun onInterrupt() {}
-
-    private fun openLauncher(force: Boolean) {
-        val now = SystemClock.uptimeMillis()
-        if (!force && now - lastHome < 1_500) return
-        lastHome = now
-        start(Intent(this, MainActivity::class.java))
-    }
-
-    private fun openSmartTube() {
-        if (!smartTubeEnabled(this)) return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastTube < 1_500) return
-        val intent = smartTubeIntent(this) ?: return
-        lastTube = now
-        start(intent)
-    }
-
-    private fun start(intent: Intent) {
-        try {
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-        } catch (_: Exception) {
-        }
-    }
-
     companion object {
+        private const val TAG = "FamilyHome"
+        private const val WATCH_MS = 2_000L
         private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
         const val YOUTUBE = "com.google.android.youtube.tv"
 
-        /** SmartTube's stable and beta builds. */
+        /** Known SmartTube builds; any other app whose name contains "SmartTube" also counts. */
         private val SMARTTUBE = listOf(
             "com.teamsmart.videomanager.tv",
             "com.liskovsoft.smarttubetv.beta",
@@ -133,6 +184,32 @@ class HomeButtonService : AccessibilityService() {
 
         private fun prefs(c: Context) = c.getSharedPreferences("options", Context.MODE_PRIVATE)
 
+        fun smartTubeEnabled(c: Context) = prefs(c).getBoolean("youtube_to_smarttube", true)
+
+        fun setSmartTubeEnabled(c: Context, on: Boolean) {
+            prefs(c).edit().putBoolean("youtube_to_smarttube", on).apply()
+        }
+
+        fun smartTubeIntent(c: Context): Intent? {
+            val pm = c.packageManager
+            for (pkg in SMARTTUBE) {
+                val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
+                if (i != null) return i
+            }
+            // Any other build: look for a TV app named "SmartTube".
+            val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+            @Suppress("DEPRECATION")
+            for (ri in pm.queryIntentActivities(query, 0)) {
+                val label = ri.loadLabel(pm).toString().replace(" ", "")
+                if (label.contains("smarttube", ignoreCase = true)) {
+                    return Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                        .setClassName(ri.activityInfo.packageName, ri.activityInfo.name)
+                }
+            }
+            return null
+        }
+
         /** The next app button pressed within 20 seconds will open [pkg]. */
         fun startLearning(c: Context, pkg: String) {
             prefs(c).edit()
@@ -146,23 +223,6 @@ class HomeButtonService : AccessibilityService() {
             val e = p.edit()
             p.all.keys.filter { it.startsWith(MAP_PREFIX) }.forEach { e.remove(it) }
             e.remove(LEARN_TARGET).apply()
-        }
-
-        fun hasButtons(c: Context) = prefs(c).all.keys.any { it.startsWith(MAP_PREFIX) }
-
-        fun smartTubeEnabled(c: Context) = prefs(c).getBoolean("youtube_to_smarttube", true)
-
-        fun setSmartTubeEnabled(c: Context, on: Boolean) {
-            prefs(c).edit().putBoolean("youtube_to_smarttube", on).apply()
-        }
-
-        fun smartTubeIntent(c: Context): Intent? {
-            val pm = c.packageManager
-            for (pkg in SMARTTUBE) {
-                val i = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
-                if (i != null) return i
-            }
-            return null
         }
     }
 }

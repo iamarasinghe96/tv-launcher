@@ -86,8 +86,11 @@ class PhotoRotator(
         val file = files[pos]
         val idx = pos
         val total = files.size
-        val w = activity.resources.displayMetrics.widthPixels
-        val h = activity.resources.displayMetrics.heightPixels
+        val sw = activity.resources.displayMetrics.widthPixels
+        val sh = activity.resources.displayMetrics.heightPixels
+        val fit = minOf(1f, 1920f / sw, 1080f / sh)
+        val w = (sw * fit).toInt()
+        val h = (sh * fit).toInt()
         io.execute {
             val photo = try { decode(file, w, h) } catch (t: Throwable) { null }
             handler.post {
@@ -167,10 +170,21 @@ class PhotoRotator(
         BitmapFactory.decodeFile(f.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
+        // Load at roughly screen size (at most Full HD) instead of full camera
+        // resolution: a 24 MP photo would otherwise take ~100 MB, and TCL's memory
+        // manager closes apps that use that much.
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= w && bounds.outHeight / (sample * 2) >= h) sample *= 2
+        while (bounds.outWidth / (sample * 2) >= w * 3 / 4 && bounds.outHeight / (sample * 2) >= h * 3 / 4) sample *= 2
         var bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return null
+        val cover = maxOf(w.toFloat() / bmp.width, h.toFloat() / bmp.height)
+        if (cover < 1f) {
+            val scaled = Bitmap.createScaledBitmap(
+                bmp, (bmp.width * cover).toInt().coerceAtLeast(1), (bmp.height * cover).toInt().coerceAtLeast(1), true,
+            )
+            if (scaled !== bmp) bmp.recycle()
+            bmp = scaled
+        }
 
         var caption = ""
         try {
