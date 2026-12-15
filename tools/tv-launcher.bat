@@ -102,6 +102,14 @@ call :say    Connected.
 "%ADB%" -s %DEV% shell getprop ro.product.model >>"%LOG%" 2>&1
 "%ADB%" -s %DEV% shell getprop ro.build.version.release >>"%LOG%" 2>&1
 
+>>"%LOG%" echo --- Recent launcher crashes and freezes ---
+"%ADB%" -s %DEV% shell dumpsys dropbox --print data_app_crash > "%TMPF%" 2>&1
+"%ADB%" -s %DEV% shell dumpsys dropbox --print data_app_anr >> "%TMPF%" 2>&1
+findstr /i /c:"tvlauncher" /c:"Exception" /c:"Caused by" /c:"at com.indika" /c:"Drop box" "%TMPF%" >>"%LOG%"
+>>"%LOG%" echo --- Launcher memory ---
+"%ADB%" -s %DEV% shell dumpsys meminfo com.indika.tvlauncher > "%TMPF%" 2>&1
+findstr /i /c:"TOTAL" "%TMPF%" >>"%LOG%"
+
 if "%MODE%"=="2" goto restore
 
 rem ---------- 4. Get the newest launcher ----------

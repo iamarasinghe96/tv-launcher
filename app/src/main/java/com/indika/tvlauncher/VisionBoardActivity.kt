@@ -25,7 +25,7 @@ import java.time.LocalDate
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.sqrt
+import kotlin.random.Random
 
 /**
  * Your vision board, shown the first time the TV is used each day (unless guest
@@ -76,6 +76,26 @@ class VisionBoardActivity : Activity() {
     }
 
     private fun build(w: Int, h: Int, hint: View) {
+        val d = resources.displayMetrics.density
+        // A cork board: warm brown with a soft light in the middle.
+        board.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xFF9C7A55.toInt(), 0xFF8A6845.toInt(), 0xFF73553A.toInt()),
+        )
+
+        // The title across the top, like a real board.
+        val titleH = (h * 0.17f).toInt()
+        val title = TextView(this).apply {
+            text = getString(R.string.vision_title)
+            typeface = resources.getFont(R.font.pacifico)
+            textSize = 46f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setShadowLayer(6f, 4f, 4f, 0xB3000000.toInt())
+            includeFontPadding = false
+        }
+        board.addView(title, FrameLayout.LayoutParams(w, titleH).apply { topMargin = (6 * d).toInt() })
+
         val count = pool.size.coerceAtMost(MAX_TILES)
         val cols = when {
             count <= 1 -> 1
@@ -84,28 +104,43 @@ class VisionBoardActivity : Activity() {
             else -> 4
         }
         val rows = ceil(count / cols.toDouble()).toInt()
-        val gap = (10 * resources.displayMetrics.density).toInt()
+        val gap = (22 * d).toInt()
+        val areaH = h - titleH
         tileW = (w - gap * (cols + 1)) / cols
-        tileH = (h - gap * (rows + 1)) / rows
-        val radius = 14 * resources.displayMetrics.density
+        tileH = (areaH - gap * (rows + 1)) / rows
+        val frame = (7 * d).toInt()
+        val pins = intArrayOf(0xFFE53935.toInt(), 0xFFFFC107.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt(), 0xFFEC407A.toInt())
 
         for (i in 0 until count) {
+            // Each picture is a white-framed print pinned at a slight angle.
             val iv = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(0xFF222226.toInt())
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        outline.setRoundRect(0, 0, view.width, view.height, radius)
-                    }
-                }
-                clipToOutline = true
+                setBackgroundColor(0xFFFAFAF5.toInt())
+                setPadding(frame, frame, frame, frame)
+                cropToPadding = true
+                elevation = 6 * d
+                rotation = (Random.nextFloat() - 0.5f) * 6f
             }
             val lp = FrameLayout.LayoutParams(tileW, tileH)
             lp.leftMargin = gap + (i % cols) * (tileW + gap)
-            lp.topMargin = gap + (i / cols) * (tileH + gap)
+            lp.topMargin = titleH + gap + (i / cols) * (tileH + gap)
             board.addView(iv, lp)
             tiles.add(iv)
             load(iv, pool[i])
+
+            val pinSize = (14 * d).toInt()
+            val pin = View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(pins[i % pins.size])
+                    setStroke((1.5f * d).toInt(), 0x66000000)
+                }
+                elevation = 10 * d
+            }
+            board.addView(pin, FrameLayout.LayoutParams(pinSize, pinSize).apply {
+                leftMargin = lp.leftMargin + tileW / 2 - pinSize / 2
+                topMargin = lp.topMargin - pinSize / 3
+            })
         }
 
         // Start close up on one picture, then zoom out to the whole board.
@@ -152,7 +187,7 @@ class VisionBoardActivity : Activity() {
     }
 
     private fun fadeTo(iv: ImageView, f: File) {
-        iv.animate().alpha(0f).setDuration(450).withEndAction { load(iv, f, fadeIn = true) }.start()
+        iv.animate().alpha(0.15f).setDuration(450).withEndAction { load(iv, f, fadeIn = true) }.start()
     }
 
     private fun load(iv: ImageView, f: File, fadeIn: Boolean = false) {

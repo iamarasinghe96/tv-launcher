@@ -5,6 +5,7 @@
     <string name="settings">Settings</string>
     <string name="profile">Profile</string>
     <string name="your_apps">Your apps</string>
+    <string name="vision_title">My Vision Board</string>
     <string name="a11y_label">Family Home: Home button</string>
     <string name="a11y_description">Opens Family Home when you press Home on the remote. Turn this off to go back to the normal Google TV home screen.</string>
 </resources>

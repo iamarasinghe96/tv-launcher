@@ -30,6 +30,7 @@ class DecorView @JvmOverloads constructor(
         set(value) {
             field = value
             particles.clear()
+            moonGlowAt = -1f
             visibility = if (value == null || value == Festivals.Kind.OTHER) GONE else VISIBLE
             invalidate()
         }
@@ -54,7 +55,7 @@ class DecorView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val k = kind ?: return
         if (width == 0) return
-        t += 1f / 30f
+        t += 1f / 25f
         when (k) {
             Festivals.Kind.CHRISTMAS -> christmas(canvas)
             Festivals.Kind.VESAK -> vesak(canvas)
@@ -62,7 +63,7 @@ class DecorView @JvmOverloads constructor(
             Festivals.Kind.POYA -> poya(canvas)
             Festivals.Kind.OTHER -> return
         }
-        if (isShown) postInvalidateDelayed(33)
+        if (isShown && hasWindowFocus()) postInvalidateDelayed(40) else postInvalidateDelayed(500)
     }
 
     // ---------- Christmas ----------
@@ -95,8 +96,7 @@ class DecorView @JvmOverloads constructor(
             val y = 20 * dp + sin((i + 0.5f) * 0.9f) * 6 * dp
             val on = 0.45f + 0.55f * ((sin(t * 2.2f + i * 1.7f) + 1f) / 2f)
             val col = colors[i % colors.size]
-            glow.shader = RadialGradient(x, y, 12 * dp, Color.argb((90 * on).toInt(), Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-            c.drawCircle(x, y, 12 * dp, glow)
+            softGlow(c, x, y, 11 * dp, col, 0.35f * on)
             paint.color = Color.argb((255 * on).toInt(), Color.red(col), Color.green(col), Color.blue(col))
             c.drawOval(x - 3 * dp, y - 4.5f * dp, x + 3 * dp, y + 4.5f * dp, paint)
         }
@@ -115,8 +115,7 @@ class DecorView @JvmOverloads constructor(
     }
 
     private fun lantern(c: Canvas, x: Float, y: Float, s: Float, col: Int, flicker: Float) {
-        glow.shader = RadialGradient(x, y, s * 2.6f, Color.argb((110 * flicker).toInt(), Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, s * 2.6f, glow)
+        softGlow(c, x, y, s * 2.4f, col, 0.45f * flicker)
         // Diamond-shaped Vesak kudu with a top and bottom cap.
         path.reset()
         path.moveTo(x, y - s)
@@ -176,7 +175,10 @@ class DecorView @JvmOverloads constructor(
         val mx = width * 0.80f
         val my = height * 0.24f
         val r = 46 * dp
-        glow.shader = RadialGradient(mx, my, r * 3.2f, 0x66FFF8E1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        if (moonGlowAt != mx) {
+            glow.shader = RadialGradient(mx, my, r * 3.2f, 0x66FFF8E1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            moonGlowAt = mx
+        }
         c.drawCircle(mx, my, r * 3.2f, glow)
         paint.color = 0xF2FFF8E1.toInt()
         c.drawCircle(mx, my, r, paint)
@@ -184,6 +186,17 @@ class DecorView @JvmOverloads constructor(
         c.drawCircle(mx - r * 0.3f, my - r * 0.2f, r * 0.22f, paint)
         c.drawCircle(mx + r * 0.25f, my + r * 0.3f, r * 0.15f, paint)
         c.drawCircle(mx + r * 0.35f, my - r * 0.35f, r * 0.1f, paint)
+    }
+
+    private var moonGlowAt = -1f
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** A soft glow made of a few see-through circles: cheap enough for every frame. */
+    private fun softGlow(c: Canvas, x: Float, y: Float, r: Float, col: Int, strength: Float) {
+        for (i in 3 downTo 1) {
+            haloPaint.color = Color.argb((255 * strength * 0.22f).toInt().coerceIn(0, 255), Color.red(col), Color.green(col), Color.blue(col))
+            c.drawCircle(x, y, r * i / 3f, haloPaint)
+        }
     }
 
     private inline fun fill(n: Int, make: () -> P) {

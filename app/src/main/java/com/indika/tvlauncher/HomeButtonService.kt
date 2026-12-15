@@ -51,9 +51,19 @@ class HomeButtonService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Last screen Google's home app showed. Only its real home screen is replaced;
+     * its other screens (the Settings panel, inputs, notifications) are left alone,
+     * so those remote buttons keep working. Unknown (null) counts as home, which
+     * covers start-up before the first event arrives.
+     */
+    private var googleScreen: String? = null
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        react(event.packageName?.toString())
+        val pkg = event.packageName?.toString()
+        if (pkg == GOOGLE_HOME) googleScreen = event.className?.toString()
+        react(pkg)
     }
 
     private fun checkFront() {
@@ -65,10 +75,12 @@ class HomeButtonService : AccessibilityService() {
         react(pkg)
     }
 
+    private fun isGoogleHomeScreen() = googleScreen.let { it == null || it == GOOGLE_HOME_SCREEN || it.endsWith(".HomeActivity") }
+
     private fun react(pkg: String?) {
         if (pkg == null) return
         when (pkg) {
-            GOOGLE_HOME -> openLauncher(force = false)
+            GOOGLE_HOME -> if (isGoogleHomeScreen()) openLauncher(force = false)
             YOUTUBE -> openSmartTube()
         }
         if (isOverlay(pkg)) return
@@ -195,6 +207,7 @@ class HomeButtonService : AccessibilityService() {
         private const val TAG = "FamilyHome"
         private const val WATCH_MS = 2_000L
         private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
+        private const val GOOGLE_HOME_SCREEN = "com.google.android.apps.tv.launcherx.home.HomeActivity"
         const val YOUTUBE = "com.google.android.youtube.tv"
 
         /** Known SmartTube builds; any other app whose name contains "SmartTube" also counts. */
@@ -228,7 +241,9 @@ class HomeButtonService : AccessibilityService() {
             KeyEvent.KEYCODE_PROG_YELLOW, KeyEvent.KEYCODE_PROG_BLUE,
         )
 
-        private fun prefs(c: Context) = c.getSharedPreferences("options", Context.MODE_PRIVATE)
+        /** The helper runs in its own process, so always re-read what the launcher saved. */
+        @Suppress("DEPRECATION")
+        private fun prefs(c: Context) = c.getSharedPreferences("options", Context.MODE_MULTI_PROCESS)
 
         fun smartTubeEnabled(c: Context) = prefs(c).getBoolean("youtube_to_smarttube", true)
 
