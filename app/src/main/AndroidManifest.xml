@@ -7,6 +7,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Granted once over ADB so the launcher can switch its helper back on (see HelperGuard). -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -70,6 +71,10 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/LauncherTheme" />
+
+        <receiver
+            android:name=".Updater$Result"
+            android:exported="false" />
 
         <receiver
             android:name=".HelperGuard$Boot"

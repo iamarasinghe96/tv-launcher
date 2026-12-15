@@ -138,6 +138,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         HelperGuard.ensure(this)
+        checkForUpdate(force = false)
         rotator.start()
         applyFestival()
         // First time the TV is used each day: show the vision board (not in guest mode).
@@ -293,6 +294,35 @@ class MainActivity : Activity() {
         overridePendingTransition(0, 0)
     }
 
+    private var update: Updater.Latest? = null
+    private var updateToastShown = false
+
+    private fun checkForUpdate(force: Boolean) {
+        if (io.isShutdown) return
+        io.execute {
+            val latest = Updater.check(this, force)
+            runOnUiThread {
+                update = latest
+                if (latest != null && (!updateToastShown || force)) {
+                    updateToastShown = true
+                    Toast.makeText(this, "Launcher update ${latest.name} is ready: open the menu to install", Toast.LENGTH_LONG).show()
+                } else if (latest == null && force) {
+                    Toast.makeText(this, "You have the newest launcher (${Updater.currentName(this)})", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun installUpdate() {
+        Toast.makeText(this, "Downloading the update...", Toast.LENGTH_SHORT).show()
+        io.execute {
+            val ok = Updater.install(this)
+            if (!ok) runOnUiThread {
+                Toast.makeText(this, "Couldn't download the update, try again later", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun clockStyle() = getSharedPreferences("launcher", MODE_PRIVATE)
         .getInt("clock_style", 0).coerceIn(0, CLOCK_NAMES.size - 1)
 
@@ -412,51 +442,43 @@ class MainActivity : Activity() {
 
     /** Hold OK on the settings button (or select the profile picture) for launcher options. */
     private fun showLauncherMenu() {
-        val options = arrayOf(
-            if (showHidden) "Stop showing hidden apps" else "Show hidden apps",
-            "Reload photos",
-            "Where do my photos go?",
-            "Remote buttons",
-            "Clock style: " + CLOCK_NAMES[clockStyle()],
-            "Block browser pop-ups from apps",
-            if (VisionBoardActivity.guestMode(this)) "Guest mode: ON (turn off)" else "Guest mode: OFF (turn on)",
-            "Show the vision board now",
-            "Preview festival decorations",
-        )
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        update?.let { u -> items.add("Update to version ${u.name}" to { installUpdate() }) }
+        items.add((if (showHidden) "Stop showing hidden apps" else "Show hidden apps") to {
+            showHidden = !showHidden
+            reloadApps()
+        })
+        items.add("Reload photos" to { rotator.start() })
+        items.add("Where do my photos go?" to {
+            AlertDialog.Builder(this)
+                .setTitle("Photo folder")
+                .setMessage(
+                    "Copy photos into any of these folders on the TV:\n\n" +
+                        rotator.folders().joinToString("\n") { it.path } +
+                        "\n\nName one picture profile.jpg to use it as the round picture at the top left."
+                )
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        })
+        items.add("Remote buttons" to { showRemoteButtons() })
+        items.add(("Clock style: " + CLOCK_NAMES[clockStyle()]) to { pickClockStyle() })
+        items.add("Block browser pop-ups from apps" to { pickPopupBlocking() })
+        items.add((if (VisionBoardActivity.guestMode(this)) "Guest mode: ON (turn off)" else "Guest mode: OFF (turn on)") to {
+            val on = !VisionBoardActivity.guestMode(this)
+            VisionBoardActivity.setGuestMode(this, on)
+            Toast.makeText(
+                this,
+                if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
+                Toast.LENGTH_SHORT,
+            ).show()
+        })
+        items.add("Show the vision board now" to { showVisionBoard() })
+        items.add("Preview festival decorations" to { previewDecorations() })
+        items.add("Check for launcher updates (now ${Updater.currentName(this)})" to { checkForUpdate(force = true) })
+
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        showHidden = !showHidden
-                        reloadApps()
-                    }
-                    1 -> rotator.start()
-                    2 -> AlertDialog.Builder(this)
-                        .setTitle("Photo folder")
-                        .setMessage(
-                            "Copy photos into any of these folders on the TV:\n\n" +
-                                rotator.folders().joinToString("\n") { it.path } +
-                                "\n\nName one picture profile.jpg to use it as the round picture at the top left."
-                        )
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
-                    3 -> showRemoteButtons()
-                    4 -> pickClockStyle()
-                    5 -> pickPopupBlocking()
-                    6 -> {
-                        val on = !VisionBoardActivity.guestMode(this)
-                        VisionBoardActivity.setGuestMode(this, on)
-                        Toast.makeText(
-                            this,
-                            if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    7 -> showVisionBoard()
-                    8 -> previewDecorations()
-                }
-            }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
     }
 
