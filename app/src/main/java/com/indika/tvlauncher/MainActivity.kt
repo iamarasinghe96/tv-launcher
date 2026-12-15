@@ -328,26 +328,63 @@ class MainActivity : Activity() {
 
     /** 0 = digital 24-hour, 1 = digital 12-hour, 2 = analog. */
     private fun applyClockStyle() {
-        val digital = findViewById<android.widget.TextClock>(R.id.clock)
+        val box = findViewById<View>(R.id.clockBox)
+        val au = findViewById<android.widget.TextClock>(R.id.clock)
+        val lk = findViewById<android.widget.TextClock>(R.id.clockLk)
         val analog = findViewById<View>(R.id.analogClock)
         val big = findViewById<View>(R.id.bigClock)
         big.visibility = if (clockStyle() == 3) View.VISIBLE else View.GONE
+        mainHandler.removeCallbacks(clockSwap)
         when (clockStyle()) {
             3 -> {
-                digital.visibility = View.GONE
+                box.visibility = View.GONE
                 analog.visibility = View.GONE
             }
             2 -> {
-                digital.visibility = View.GONE
+                box.visibility = View.GONE
                 analog.visibility = View.VISIBLE
             }
             else -> {
                 val pattern = if (clockStyle() == 1) "h:mm a" else "HH:mm"
-                digital.format12Hour = pattern
-                digital.format24Hour = pattern
-                digital.visibility = View.VISIBLE
+                au.format12Hour = "'\uD83C\uDDE6\uD83C\uDDFA '$pattern" // 🇦🇺
+                au.format24Hour = au.format12Hour
+                lk.format12Hour = "'\uD83C\uDDF1\uD83C\uDDF0 '$pattern" // 🇱🇰
+                lk.format24Hour = lk.format12Hour
+                au.visibility = View.VISIBLE
+                au.alpha = 1f
+                au.translationY = 0f
+                lk.visibility = View.INVISIBLE
+                showingLk = false
+                box.visibility = View.VISIBLE
                 analog.visibility = View.GONE
+                mainHandler.postDelayed(clockSwap, AU_MS)
             }
+        }
+    }
+
+    /** Australian time for a while, then Sri Lankan time, sliding up with a small bounce. */
+    private var showingLk = false
+    private val clockSwap = object : Runnable {
+        override fun run() {
+            val au = findViewById<View>(R.id.clock)
+            val lk = findViewById<View>(R.id.clockLk)
+            val out = if (showingLk) lk else au
+            val into = if (showingLk) au else lk
+            val shift = 18 * resources.displayMetrics.density
+            out.animate().translationY(-shift).alpha(0f).setDuration(240)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction {
+                    out.visibility = View.INVISIBLE
+                    into.visibility = View.VISIBLE
+                    into.translationY = shift
+                    into.alpha = 0f
+                    into.animate().translationY(0f).alpha(1f).setDuration(420)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                        .start()
+                }
+                .start()
+            showingLk = !showingLk
+            mainHandler.postDelayed(this, if (showingLk) LK_MS else AU_MS)
         }
     }
 
@@ -527,6 +564,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TASKS_EVERY_MS = 10 * 60_000L
+        const val AU_MS = 8_000L
+        const val LK_MS = 5_000L
         val CLOCK_NAMES = arrayOf("Digital, 24-hour", "Digital, 12-hour", "Analog", "Big clock (Couch TV style)")
         const val COLUMNS = 5
     }
