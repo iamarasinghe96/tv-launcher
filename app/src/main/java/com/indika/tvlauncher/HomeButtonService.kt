@@ -169,8 +169,9 @@ class HomeButtonService : AccessibilityService() {
             return true
         }
 
-        // A button you've set up opens its app.
-        val target = p.getString("$MAP_PREFIX$id", null) ?: return false
+        // A button you've set up opens its app; Disney+, Stan and TCL Channel do nothing otherwise.
+        val target = p.getString("$MAP_PREFIX$id", null)
+            ?: return if (id in SILENT_BUTTONS) true else false
         if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
             val pm = packageManager
             val intent = pm.getLeanbackLaunchIntentForPackage(target) ?: pm.getLaunchIntentForPackage(target)
@@ -227,6 +228,9 @@ class HomeButtonService : AccessibilityService() {
         private const val WATCH_MS = 2_000L
         private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
         private const val TCL_YOUTUBE_KEY = 4065
+
+        /** Disney+, Stan and TCL Channel buttons: do nothing unless you set them up. */
+        private val SILENT_BUTTONS = setOf("4141", "4136", "scan654", "4020")
         private const val GOOGLE_HOME_SCREEN = "com.google.android.apps.tv.launcherx.home.HomeActivity"
         const val YOUTUBE = "com.google.android.youtube.tv"
 

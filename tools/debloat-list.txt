@@ -44,3 +44,8 @@ com.google.android.feedback
 # Batch 4: TCL content apps (ad-supported free channels and the TCL Channel)
 com.tcl.waterfall.overseas
 com.tcl.channelplus
+
+# Batch 5: apps behind remote buttons you don't use (the launcher's helper handles those buttons)
+com.google.android.youtube.tv
+com.disney.disneyplus
+au.com.stan.and

@@ -86,10 +86,15 @@ class AppRepository(private val ctx: Context) {
         prefs.edit().putStringSet(KEY_HIDDEN, set).apply()
     }
 
+    /** YouTube's banner, also when the YouTube app is switched off. */
+    @Suppress("DEPRECATION")
     private fun youTubeBanner(pm: PackageManager): Drawable? = try {
-        val launch = pm.getLeanbackLaunchIntentForPackage(HomeButtonService.YOUTUBE)
-        val ai = launch?.let { pm.resolveActivity(it, 0)?.activityInfo }
-        ai?.loadBanner(pm) ?: pm.getApplicationBanner(HomeButtonService.YOUTUBE)
+        val query = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+            .setPackage(HomeButtonService.YOUTUBE)
+        val ai = pm.queryIntentActivities(query, PackageManager.MATCH_DISABLED_COMPONENTS).firstOrNull()?.activityInfo
+        ai?.loadBanner(pm)
+            ?: pm.getApplicationInfo(HomeButtonService.YOUTUBE, PackageManager.MATCH_DISABLED_COMPONENTS).loadBanner(pm)
     } catch (_: Exception) {
         null
     }
