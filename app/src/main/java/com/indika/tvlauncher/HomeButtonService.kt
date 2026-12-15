@@ -34,13 +34,36 @@ class HomeButtonService : AccessibilityService() {
 
     private val watcher = object : Runnable {
         override fun run() {
+            applyKeyMode()
             checkFront()
             handler.postDelayed(this, WATCH_MS)
         }
     }
 
+    private var gearHeld = false
+    private val gearHold = Runnable {
+        gearHeld = true
+        performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+    }
+
+    /** Full: watches remote buttons (custom buttons work, held power/volume don't repeat).
+     *  Light: doesn't watch buttons (held power and volume work; Home goes via Google's screen). */
+    private var watchingKeys: Boolean? = null
+
+    private fun applyKeyMode() {
+        val want = keyHelperOn(this)
+        if (want == watchingKeys) return
+        val info = serviceInfo ?: return
+        info.flags = if (want) info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        else info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        serviceInfo = info
+        watchingKeys = want
+        Log.i(TAG, "watching remote buttons: $want")
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        applyKeyMode()
         Log.i(TAG, "helper connected")
         handler.removeCallbacks(watcher)
         handler.postDelayed(watcher, WATCH_MS)
@@ -138,9 +161,16 @@ class HomeButtonService : AccessibilityService() {
         // The gear button: on MediaTek TVs like this TCL it never reaches apps and is handed
         // to Google's home screen, so open Settings here.
         // On this TCL (G08) the gear sends KEYCODE_NOTIFICATION (83), found by the cleanyourtv project.
+        // Short press: Settings. Hold: the power menu (restart / turn off), because a held
+        // power button no longer repeats while this helper watches the buttons.
         if (code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_NOTIFICATION) {
-            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
-                start(Intent(android.provider.Settings.ACTION_SETTINGS))
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                gearHeld = false
+                handler.removeCallbacks(gearHold)
+                handler.postDelayed(gearHold, HOLD_MS)
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                handler.removeCallbacks(gearHold)
+                if (!gearHeld) start(Intent(android.provider.Settings.ACTION_SETTINGS))
             }
             return true
         }
@@ -228,6 +258,13 @@ class HomeButtonService : AccessibilityService() {
         private const val WATCH_MS = 2_000L
         private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
         private const val TCL_YOUTUBE_KEY = 4065
+        private const val HOLD_MS = 700L
+
+        fun keyHelperOn(c: Context) = prefs(c).getBoolean("key_helper", true)
+
+        fun setKeyHelperOn(c: Context, on: Boolean) {
+            prefs(c).edit().putBoolean("key_helper", on).apply()
+        }
 
         /** Disney+, Stan and TCL Channel buttons: do nothing unless you set them up. */
         private val SILENT_BUTTONS = setOf("4141", "scan762", "4136", "scan654", "4020", "scan456")

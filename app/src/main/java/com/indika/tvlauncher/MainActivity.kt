@@ -463,7 +463,12 @@ class MainActivity : Activity() {
     /** Which remote buttons open which app, plus setting one up and resetting them. */
     private fun showRemoteButtons() {
         val lines = HomeButtonService.describeButtons(this)
-        val items = lines + listOf("+ Set up a button", "Reset buttons to normal")
+        val full = HomeButtonService.keyHelperOn(this)
+        val items = lines + listOf(
+            "+ Set up a button",
+            "Reset buttons to normal",
+            if (full) "Button helper: FULL (switch to Light)" else "Button helper: LIGHT (switch to Full)",
+        )
         AlertDialog.Builder(this)
             .setTitle("Remote buttons")
             .setItems(items.toTypedArray()) { _, which ->
@@ -475,6 +480,20 @@ class MainActivity : Activity() {
                         .setPositiveButton("Reset") { _, _ ->
                             HomeButtonService.clearButtons(this)
                             Toast.makeText(this, "Remote buttons are back to normal", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    2 -> AlertDialog.Builder(this)
+                        .setTitle(if (full) "Switch to Light?" else "Switch to Full?")
+                        .setMessage(
+                            if (full) "Light: holding power (restart / turn off) and volume work normally again. " +
+                                "Your custom buttons stop working, and Home briefly shows Google's screen first."
+                            else "Full: your custom buttons work (YouTube to SmartTube, Stan, gear). " +
+                                "Holding power or volume won't repeat; hold the gear button for the power menu instead."
+                        )
+                        .setPositiveButton("Switch") { _, _ ->
+                            HomeButtonService.setKeyHelperOn(this, !full)
+                            Toast.makeText(this, "Changes within a few seconds", Toast.LENGTH_SHORT).show()
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()
