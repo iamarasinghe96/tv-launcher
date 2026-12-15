@@ -148,6 +148,9 @@ findstr /i "tube teamsmart liskovsoft" "%TMPF%" >>"%LOG%"
 findstr /i "teamsmart liskovsoft smarttube" "%TMPF%" >nul || call :say Note: SmartTube was not found on the TV, so YouTube will open normally.
 
 rem ---------- 4b. Home Cam, the camera viewer app ----------
+rem On hold until the camera details are ready: set INSTALL_HOMECAM=1 to install it.
+set "INSTALL_HOMECAM=0"
+if not "%INSTALL_HOMECAM%"=="1" goto no_homecam
 call :say Getting the newest Home Cam...
 curl -fsSL -o "%~dp0homecam.apk.new" "%REPO%/homecam.apk" >>"%LOG%" 2>&1
 if exist "%~dp0homecam.apk.new" move /y "%~dp0homecam.apk.new" "%~dp0homecam.apk" >nul

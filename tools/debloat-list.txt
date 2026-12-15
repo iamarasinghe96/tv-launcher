@@ -9,6 +9,8 @@
 #   com.mediatek.backgrounddetection           needed for deep standby (cleanyourtv #4499)
 #   com.amazon.amazonvideo.livingroom          Prime Video, in use
 #   com.tcl.magiconnectfree                    MagiConnect, in use
+#   com.tcl.eva                                TCL voice layer: may be part of hands-free "Hey Google"
+#   com.google.android.tts                     Google text-to-speech: the Assistant speaks its answers with it
 #   com.tcl.autopair com.tcl.suspension com.tcl.interactive com.tcl.ttvs com.tcl.tv com.tcl.tvinput
 #                                              remote pairing, Input key panel, HDMI and live TV: never touch
 
@@ -24,7 +26,6 @@ com.tcl.logkit
 # Batch 2: TCL extras
 com.tcl.hearaid
 com.tcl.t_solo
-com.tcl.eva
 com.tcl.gamebar
 com.tcl.UpdatePeripheral
 com.tcl.guard
@@ -35,7 +36,6 @@ com.iplayer.android.webview
 com.mediatek.support.webview
 com.mediatek.network
 com.google.android.apps.tv.dreamx
-com.google.android.tts
 com.android.printspooler
 com.google.android.feedback
 
