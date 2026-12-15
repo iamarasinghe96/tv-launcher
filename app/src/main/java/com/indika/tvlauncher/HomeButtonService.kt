@@ -230,7 +230,7 @@ class HomeButtonService : AccessibilityService() {
         private const val TCL_YOUTUBE_KEY = 4065
 
         /** Disney+, Stan and TCL Channel buttons: do nothing unless you set them up. */
-        private val SILENT_BUTTONS = setOf("4141", "4136", "scan654", "4020")
+        private val SILENT_BUTTONS = setOf("4141", "scan762", "4136", "scan654", "4020", "scan456")
         private const val GOOGLE_HOME_SCREEN = "com.google.android.apps.tv.launcherx.home.HomeActivity"
         const val YOUTUBE = "com.google.android.youtube.tv"
 
