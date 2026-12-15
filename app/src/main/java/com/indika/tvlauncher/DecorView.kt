@@ -176,19 +176,26 @@ class DecorView @JvmOverloads constructor(
         val my = height * 0.24f
         val r = 46 * dp
         if (moonGlowAt != mx) {
-            glow.shader = RadialGradient(mx, my, r * 3.2f, 0x66FFF8E1, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            // Warm golden moon: pale gold in the middle, deeper gold at the edge, warm halo.
+            glow.shader = RadialGradient(mx, my, r * 3.2f, 0x70FFC94D, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            moonFace.shader = RadialGradient(
+                mx - r * 0.25f, my - r * 0.25f, r * 1.25f,
+                intArrayOf(0xFFFFF1B8.toInt(), 0xFFFFD866.toInt(), 0xFFF2B33D.toInt()),
+                floatArrayOf(0f, 0.6f, 1f),
+                Shader.TileMode.CLAMP,
+            )
             moonGlowAt = mx
         }
         c.drawCircle(mx, my, r * 3.2f, glow)
-        paint.color = 0xF2FFF8E1.toInt()
-        c.drawCircle(mx, my, r, paint)
-        paint.color = 0x22B0A890
+        c.drawCircle(mx, my, r, moonFace)
+        paint.color = 0x33A86E1A
         c.drawCircle(mx - r * 0.3f, my - r * 0.2f, r * 0.22f, paint)
         c.drawCircle(mx + r * 0.25f, my + r * 0.3f, r * 0.15f, paint)
         c.drawCircle(mx + r * 0.35f, my - r * 0.35f, r * 0.1f, paint)
     }
 
     private var moonGlowAt = -1f
+    private val moonFace = Paint(Paint.ANTI_ALIAS_FLAG)
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** A soft glow made of a few see-through circles: cheap enough for every frame. */
