@@ -137,13 +137,22 @@ class HomeButtonService : AccessibilityService() {
         }
         // The gear button: on MediaTek TVs like this TCL it never reaches apps and is handed
         // to Google's home screen, so open Settings here.
-        if (code == KeyEvent.KEYCODE_SETTINGS) {
+        // On this TCL (G08) the gear sends KEYCODE_NOTIFICATION (83), found by the cleanyourtv project.
+        if (code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_NOTIFICATION) {
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
                 start(Intent(android.provider.Settings.ACTION_SETTINGS))
             }
             return true
         }
         if (code in NORMAL_KEYS) return false
+        // The remote's YouTube button (4065 on this TCL): straight to SmartTube, no YouTube flash.
+        if (code == TCL_YOUTUBE_KEY && smartTubeEnabled(this)) {
+            val tube = smartTubeIntent(this)
+            if (tube != null) {
+                if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) start(tube)
+                return true
+            }
+        }
         // Buttons Android doesn't know (some app buttons) are told apart by their hardware code.
         val id = if (code == KeyEvent.KEYCODE_UNKNOWN) "scan${event.scanCode}" else code.toString()
 
@@ -217,6 +226,7 @@ class HomeButtonService : AccessibilityService() {
         private const val TAG = "FamilyHome"
         private const val WATCH_MS = 2_000L
         private const val GOOGLE_HOME = "com.google.android.apps.tv.launcherx"
+        private const val TCL_YOUTUBE_KEY = 4065
         private const val GOOGLE_HOME_SCREEN = "com.google.android.apps.tv.launcherx.home.HomeActivity"
         const val YOUTUBE = "com.google.android.youtube.tv"
 
