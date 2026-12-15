@@ -137,6 +137,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        HelperGuard.ensure(this)
         rotator.start()
         applyFestival()
         // First time the TV is used each day: show the vision board (not in guest mode).
@@ -299,7 +300,13 @@ class MainActivity : Activity() {
     private fun applyClockStyle() {
         val digital = findViewById<android.widget.TextClock>(R.id.clock)
         val analog = findViewById<View>(R.id.analogClock)
+        val big = findViewById<View>(R.id.bigClock)
+        big.visibility = if (clockStyle() == 3) View.VISIBLE else View.GONE
         when (clockStyle()) {
+            3 -> {
+                digital.visibility = View.GONE
+                analog.visibility = View.GONE
+            }
             2 -> {
                 digital.visibility = View.GONE
                 analog.visibility = View.VISIBLE
@@ -472,7 +479,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val TASKS_EVERY_MS = 10 * 60_000L
-        val CLOCK_NAMES = arrayOf("Digital, 24-hour", "Digital, 12-hour", "Analog")
+        val CLOCK_NAMES = arrayOf("Digital, 24-hour", "Digital, 12-hour", "Analog", "Big clock (Couch TV style)")
         const val COLUMNS = 5
     }
 }

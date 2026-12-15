@@ -75,7 +75,7 @@ class HomeButtonService : AccessibilityService() {
         react(pkg)
     }
 
-    private fun isGoogleHomeScreen() = googleScreen.let { it == null || it == GOOGLE_HOME_SCREEN || it.endsWith(".HomeActivity") }
+    private fun isGoogleHomeScreen() = googleScreen.let { it == null || it == GOOGLE_HOME_SCREEN || it.endsWith("HomeActivity") }
 
     private fun react(pkg: String?) {
         if (pkg == null) return
@@ -135,7 +135,17 @@ class HomeButtonService : AccessibilityService() {
             if (event.action == KeyEvent.ACTION_UP) openLauncher(force = true)
             return true
         }
+        // The gear button: on MediaTek TVs like this TCL it never reaches apps and is handed
+        // to Google's home screen, so open Settings here.
+        if (code == KeyEvent.KEYCODE_SETTINGS) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
+                start(Intent(android.provider.Settings.ACTION_SETTINGS))
+            }
+            return true
+        }
         if (code in NORMAL_KEYS) return false
+        // Buttons Android doesn't know (some app buttons) are told apart by their hardware code.
+        val id = if (code == KeyEvent.KEYCODE_UNKNOWN) "scan${event.scanCode}" else code.toString()
 
         // Learning a remote button: the next app button pressed gets the chosen app.
         val p = prefs(this)
@@ -143,15 +153,15 @@ class HomeButtonService : AccessibilityService() {
         val learnUntil = p.getLong(LEARN_UNTIL, 0L)
         if (learning != null && System.currentTimeMillis() < learnUntil) {
             if (event.action == KeyEvent.ACTION_UP) {
-                p.edit().putString("$MAP_PREFIX$code", learning).remove(LEARN_TARGET).apply()
-                Log.i(TAG, "button $code now opens $learning")
+                p.edit().putString("$MAP_PREFIX$id", learning).remove(LEARN_TARGET).apply()
+                Log.i(TAG, "button $id now opens $learning")
                 toast("Done: that button now opens ${labelOf(learning)}")
             }
             return true
         }
 
         // A button you've set up opens its app.
-        val target = p.getString("$MAP_PREFIX$code", null) ?: return false
+        val target = p.getString("$MAP_PREFIX$id", null) ?: return false
         if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
             val pm = packageManager
             val intent = pm.getLeanbackLaunchIntentForPackage(target) ?: pm.getLaunchIntentForPackage(target)
@@ -228,7 +238,7 @@ class HomeButtonService : AccessibilityService() {
             KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE,
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
             KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
-            KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST,
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_TV_INPUT,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,

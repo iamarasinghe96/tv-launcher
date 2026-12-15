@@ -139,6 +139,8 @@ goto finish_fail
 :installed
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.READ_EXTERNAL_STORAGE >>"%LOG%" 2>&1
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.READ_MEDIA_IMAGES >>"%LOG%" 2>&1
+rem Lets the launcher switch its Home-button helper back on by itself after a crash or update.
+"%ADB%" -s %DEV% shell pm grant %PKG% android.permission.WRITE_SECURE_SETTINGS >>"%LOG%" 2>&1
 
 >>"%LOG%" echo --- YouTube and SmartTube apps on the TV ---
 "%ADB%" -s %DEV% shell pm list packages > "%TMPF%" 2>&1
