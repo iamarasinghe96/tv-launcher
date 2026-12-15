@@ -1,0 +1,44 @@
+# Apps switched off on Indika's TCL Smart TV Pro (G08, Australian firmware, Android 12).
+# Based on the tested list for this exact model in github.com/Gathin23/cleanyourtv
+# (examples/tcl-g08-au-android12, MIT licence), adjusted for this household.
+# Everything is DISABLED, not uninstalled: undo-debloat.bat switches each one back on.
+#
+# Kept on purpose (NOT in this list):
+#   com.google.android.apps.tv.launcherx      Google's home: our launcher's helper covers it instead
+#   com.google.android.tungsten.setupwraith   setup wizard: switching it off deleted the saved Wi-Fi before
+#   com.mediatek.backgrounddetection           needed for deep standby (cleanyourtv #4499)
+#   com.amazon.amazonvideo.livingroom          Prime Video, in use
+#   com.tcl.magiconnectfree                    MagiConnect, in use
+#   com.tcl.autopair com.tcl.suspension com.tcl.interactive com.tcl.ttvs com.tcl.tv com.tcl.tvinput
+#                                              remote pairing, Input key panel, HDMI and live TV: never touch
+
+# Batch 1: TCL promos, demo and help
+com.tcl.dashboard
+com.tcl.exhibit
+com.tcl.esticker
+com.tcl.hotelmenu
+com.tcl.ocean.instructions
+com.tcl.repairguide
+com.tcl.logkit
+
+# Batch 2: TCL extras
+com.tcl.hearaid
+com.tcl.t_solo
+com.tcl.eva
+com.tcl.gamebar
+com.tcl.UpdatePeripheral
+com.tcl.guard
+
+# Batch 3: duplicate web engines and leftovers (Google's own WebView stays on)
+com.tcl.android.webview
+com.iplayer.android.webview
+com.mediatek.support.webview
+com.mediatek.network
+com.google.android.apps.tv.dreamx
+com.google.android.tts
+com.android.printspooler
+com.google.android.feedback
+
+# Batch 4: TCL content apps (ad-supported free channels and the TCL Channel)
+com.tcl.waterfall.overseas
+com.tcl.channelplus

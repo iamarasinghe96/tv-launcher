@@ -340,6 +340,33 @@ class HomeButtonService : AccessibilityService() {
                 .apply()
         }
 
+        /** Names for this TCL remote's app buttons (codes from the cleanyourtv project). */
+        private val BUTTON_NAMES = mapOf(
+            "4065" to "YouTube", "4062" to "Netflix", "4099" to "Prime Video", "4136" to "Stan",
+            "scan654" to "Stan", "4020" to "TCL Channel", "4141" to "Disney+", "4001" to "TV",
+            "4159" to "Web", "4137" to "TCL Home",
+        )
+
+        /** One line per remote button that does something special, e.g. "Stan button → Browser". */
+        fun describeButtons(c: Context): List<String> {
+            val pm = c.packageManager
+            fun label(pkg: String) = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            val out = ArrayList<String>()
+            out.add("Gear button → Settings")
+            if (smartTubeEnabled(c) && smartTubeIntent(c) != null) out.add("YouTube button → SmartTube")
+            for ((k, v) in prefs(c).all) {
+                if (!k.startsWith(MAP_PREFIX) || v !is String) continue
+                val id = k.removePrefix(MAP_PREFIX)
+                val name = BUTTON_NAMES[id] ?: "Button $id"
+                out.add("$name button → ${label(v)}")
+            }
+            return out
+        }
+
         fun clearButtons(c: Context) {
             val p = prefs(c)
             val e = p.edit()

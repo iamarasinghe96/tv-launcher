@@ -410,16 +410,13 @@ class MainActivity : Activity() {
         focusApp(to)
     }
 
-    /** Hold OK on the settings button for launcher options. */
+    /** Hold OK on the settings button (or select the profile picture) for launcher options. */
     private fun showLauncherMenu() {
         val options = arrayOf(
             if (showHidden) "Stop showing hidden apps" else "Show hidden apps",
             "Reload photos",
             "Where do my photos go?",
-            if (HomeButtonService.smartTubeEnabled(this)) "YouTube opens SmartTube: ON (turn off)"
-            else "YouTube opens SmartTube: OFF (turn on)",
-            "Make a remote button open an app",
-            "Reset remote buttons to normal",
+            "Remote buttons",
             "Clock style: " + CLOCK_NAMES[clockStyle()],
             "Block browser pop-ups from apps",
             if (VisionBoardActivity.guestMode(this)) "Guest mode: ON (turn off)" else "Guest mode: OFF (turn on)",
@@ -430,34 +427,6 @@ class MainActivity : Activity() {
             .setTitle(R.string.app_name)
             .setItems(options) { _, which ->
                 when (which) {
-                    8 -> {
-                        val on = !VisionBoardActivity.guestMode(this)
-                        VisionBoardActivity.setGuestMode(this, on)
-                        Toast.makeText(
-                            this,
-                            if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    9 -> showVisionBoard()
-                    10 -> previewDecorations()
-                    6 -> pickClockStyle()
-                    7 -> pickPopupBlocking()
-                    4 -> pickAppForButton()
-                    5 -> {
-                        HomeButtonService.clearButtons(this)
-                        Toast.makeText(this, "Remote buttons are back to normal", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> {
-                        val on = !HomeButtonService.smartTubeEnabled(this)
-                        HomeButtonService.setSmartTubeEnabled(this, on)
-                        val msg = when {
-                            !on -> "YouTube will open normally"
-                            HomeButtonService.smartTubeIntent(this) == null -> "SmartTube isn't installed yet"
-                            else -> "YouTube will open SmartTube"
-                        }
-                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    }
                     0 -> {
                         showHidden = !showHidden
                         reloadApps()
@@ -472,6 +441,44 @@ class MainActivity : Activity() {
                         )
                         .setPositiveButton(android.R.string.ok, null)
                         .show()
+                    3 -> showRemoteButtons()
+                    4 -> pickClockStyle()
+                    5 -> pickPopupBlocking()
+                    6 -> {
+                        val on = !VisionBoardActivity.guestMode(this)
+                        VisionBoardActivity.setGuestMode(this, on)
+                        Toast.makeText(
+                            this,
+                            if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    7 -> showVisionBoard()
+                    8 -> previewDecorations()
+                }
+            }
+            .show()
+    }
+
+    /** Which remote buttons open which app, plus setting one up and resetting them. */
+    private fun showRemoteButtons() {
+        val lines = HomeButtonService.describeButtons(this)
+        val items = lines + listOf("+ Set up a button", "Reset buttons to normal")
+        AlertDialog.Builder(this)
+            .setTitle("Remote buttons")
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which - lines.size) {
+                    0 -> pickAppForButton()
+                    1 -> AlertDialog.Builder(this)
+                        .setTitle("Reset remote buttons?")
+                        .setMessage("Buttons you set up go back to what they did before. YouTube still opens SmartTube.")
+                        .setPositiveButton("Reset") { _, _ ->
+                            HomeButtonService.clearButtons(this)
+                            Toast.makeText(this, "Remote buttons are back to normal", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    else -> showRemoteButtons() // tapping a line just keeps the list open
                 }
             }
             .show()
