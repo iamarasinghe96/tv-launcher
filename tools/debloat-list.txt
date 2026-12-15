@@ -11,6 +11,8 @@
 #   com.tcl.magiconnectfree                    MagiConnect, in use
 #   com.tcl.eva                                TCL voice layer: may be part of hands-free "Hey Google"
 #   com.google.android.tts                     Google text-to-speech: the Assistant speaks its answers with it
+#   com.google.android.katniss                 Google Assistant / "Hey Google": in use
+#   com.tcl.ui_mediaCenter                     Media Player (USB and home network videos): in use
 #   com.tcl.autopair com.tcl.suspension com.tcl.interactive com.tcl.ttvs com.tcl.tv com.tcl.tvinput
 #                                              remote pairing, Input key panel, HDMI and live TV: never touch
 
