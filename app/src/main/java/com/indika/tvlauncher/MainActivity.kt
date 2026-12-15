@@ -509,6 +509,11 @@ class MainActivity : Activity() {
                 Toast.LENGTH_SHORT,
             ).show()
         })
+        items.add((if (WakeFade.enabled(this)) "Fade in when the TV turns on: ON (turn off)" else "Fade in when the TV turns on: OFF (turn on)") to {
+            val on = !WakeFade.enabled(this)
+            WakeFade.setEnabled(this, on)
+            Toast.makeText(this, if (on) "The TV will fade in when it turns on" else "No fade when the TV turns on", Toast.LENGTH_SHORT).show()
+        })
         items.add("Show the vision board now" to { showVisionBoard() })
         items.add("Preview festival decorations" to { previewDecorations() })
         items.add("Check for launcher updates (now ${Updater.currentName(this)})" to { checkForUpdate(force = true) })
