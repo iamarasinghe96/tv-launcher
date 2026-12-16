@@ -61,11 +61,8 @@ class HomeButtonService : AccessibilityService() {
         Log.i(TAG, "watching remote buttons: $want")
     }
 
-    private var wakeFade: WakeFade? = null
-
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (wakeFade == null) wakeFade = WakeFade(this).also { it.start() }
         applyKeyMode()
         Log.i(TAG, "helper connected")
         handler.removeCallbacks(watcher)
@@ -73,8 +70,6 @@ class HomeButtonService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        wakeFade?.stop()
-        wakeFade = null
         handler.removeCallbacks(watcher)
         super.onDestroy()
     }
