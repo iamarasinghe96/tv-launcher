@@ -54,8 +54,16 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     }
 
     /** Called whenever the app in front changes or is re-checked. */
+    private var lastFront: String? = null
+
+    private fun isPrime(p: String?) = p != null && (p.startsWith("com.amazon.amazonvideo") || p.startsWith("com.amazon.avod"))
+
     fun onFront(pkg: String?) {
-        if (pkg == PRIME) {
+        if (pkg != null && pkg != lastFront && !isOverlayPkg(pkg)) {
+            lastFront = pkg
+            if (learnerOn(service)) note("App in front: $pkg")
+        }
+        if (isPrime(pkg)) {
             if (!running) { running = true; handler.post(tick) }
         } else if (pkg != null && running && !isOverlayPkg(pkg)) {
             stop()
@@ -64,6 +72,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
 
     fun stop() {
         running = false
+        loggedStart = false
         handler.removeCallbacks(tick)
         endAd()
     }
@@ -71,23 +80,86 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     private fun isOverlayPkg(p: String) = p == "android" || p == "com.android.systemui" || p.contains("inputmethod") ||
         p == service.packageName
 
+    private var badgeHits = 0
+    private var shotBusy = false
+    private var lastStats = ""
+    private var loggedStart = false
+
     private fun scan() {
         val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
-        if (root == null) return
-        if (root.packageName?.toString() != PRIME) {
-            if (!isOverlayPkg(root.packageName?.toString() ?: "")) stop()
-            return
+        val pkg = root?.packageName?.toString()
+        if (pkg != null && !isPrime(pkg)) {
+            if (!isOverlayPkg(pkg)) { stop(); return }
         }
+        if (!loggedStart && learnerOn(service)) { loggedStart = true; note("Prime Video opened (window: ${pkg ?: "none"})") }
         val texts = ArrayList<String>()
-        collect(root, texts, 0)
-        if (learnerOn(service)) learn(texts)
+        var nodes = 0
+        if (root != null) nodes = collect(root, texts, 0)
+        if (shotBusy || android.os.Build.VERSION.SDK_INT < 30) { decide(texts, nodes, null); return }
+        shotBusy = true
+        try {
+            service.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, service.mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                        shotBusy = false
+                        val stats = try { badgeStats(r) } catch (t: Throwable) { Stats(error = t.javaClass.simpleName) }
+                        decide(texts, nodes, stats)
+                    }
+                    override fun onFailure(code: Int) {
+                        shotBusy = false
+                        decide(texts, nodes, Stats(error = "screenshot refused ($code)"))
+                    }
+                })
+        } catch (t: Throwable) {
+            shotBusy = false
+            decide(texts, nodes, Stats(error = t.javaClass.simpleName))
+        }
+    }
+
+    class Stats(val yellow: Int = 0, val blue: Int = 0, val blackPct: Int = 0, val error: String? = null) {
+        val badge get() = error == null && yellow in 25..4000 && blue >= 300
+        override fun toString() = error ?: "badge yellow=$yellow blue=$blue, screen black=$blackPct%"
+    }
+
+    /** Looks at the top-right corner for Prime's "Ad 0:14" pill: yellow text on a blue/navy pill. */
+    private fun badgeStats(r: AccessibilityService.ScreenshotResult): Stats {
+        val hw = android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
+            ?: return Stats(error = "no picture")
+        val full = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        r.hardwareBuffer.close()
+        val w = full.width; val h = full.height
+        val x0 = (w * 0.72).toInt(); val y0 = (h * 0.02).toInt()
+        val cw = (w * 0.26).toInt(); val ch = (h * 0.16).toInt()
+        val px = IntArray(cw * ch)
+        full.getPixels(px, 0, cw, x0, y0, cw, ch)
+        var yellow = 0; var blue = 0
+        for (c in px) {
+            val rr = (c shr 16) and 255; val gg = (c shr 8) and 255; val bb = c and 255
+            if (rr > 170 && gg > 150 && bb < 130 && rr - bb > 70) yellow++
+            if (bb > 80 && bb > rr + 35 && bb > gg + 15) blue++
+        }
+        // How much of the whole screen is black (video often is, in screenshots, because it's protected).
+        var black = 0; var n = 0
+        var yy = 0
+        while (yy < h) { var xx = 0; while (xx < w) { val c = full.getPixel(xx, yy); if ((c and 0xFFFFFF) == 0) black++; n++; xx += 32 }; yy += 32 }
+        full.recycle()
+        val scale = (w * h) / (1920f * 1080f) // keep thresholds in 1080p terms
+        return Stats((yellow / scale).toInt(), (blue / scale).toInt(), if (n == 0) 0 else black * 100 / n)
+    }
+
+    private fun decide(texts: List<String>, nodes: Int, stats: Stats?) {
+        if (!running) return
+        if (stats != null) lastStats = stats.toString()
+        if (learnerOn(service)) learn(texts, nodes, stats)
         if (!coverOn(service)) { if (inAd) endAd(); return }
 
         val marker = texts.firstOrNull { isAdMarker(it) }
-        if (marker != null) {
+        badgeHits = if (stats?.badge == true) badgeHits + 1 else 0
+        val adNow = marker != null || badgeHits >= 2 || (inAd && badgeHits >= 1)
+        if (adNow) {
             missed = 0
             // "Ad 1:32" in one piece, or "Ad" with the time as a separate label next to it.
-            val left = secondsIn(marker)
+            val left = marker?.let { secondsIn(it) }
                 ?: texts.filter { "ad" in it.lowercase() }.firstNotNullOfOrNull { secondsIn(it) }
                 ?: texts.firstOrNull { Regex("""^(desc:)?\s*\d{1,2}:\d{2}\s*$""").matches(it) }?.let { secondsIn(it) }
             if (!inAd) startAd()
@@ -100,8 +172,9 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         }
     }
 
-    private fun collect(n: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
-        if (depth > 30 || out.size > 300) return
+    private fun collect(n: AccessibilityNodeInfo, out: MutableList<String>, depth: Int): Int {
+        if (depth > 30 || out.size > 300) return 0
+        var count = 1
         if (n.isVisibleToUser) {
             n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
             n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += "desc:$it" }
@@ -112,8 +185,9 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         }
         for (i in 0 until n.childCount) {
             val c = try { n.getChild(i) } catch (_: Throwable) { null } ?: continue
-            collect(c, out, depth + 1)
+            count += collect(c, out, depth + 1)
         }
+        return count
     }
 
     // ---------- ad markers ----------
@@ -246,16 +320,26 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     } catch (_: Throwable) { null }
 
     // ---------- learner ----------
-    private fun learn(texts: List<String>) {
-        val snap = texts.joinToString(" | ")
-        if (snap == lastSnapshot || snap.isEmpty()) return
-        lastSnapshot = snap
+    private var lastLearnAt = 0L
+
+    private fun learn(texts: List<String>, nodes: Int, stats: Stats?) {
+        val flagAd = texts.any { isAdMarker(it) } || stats?.badge == true
+        val snap = "[nodes=$nodes${stats?.let { "; $it" } ?: ""}] " + texts.joinToString(" | ").ifEmpty { "(no readable text)" }
+        val now = SystemClock.uptimeMillis()
+        // Write when the screen text changes, when an ad looks likely, or every 10 s.
+        val key = texts.joinToString("|") + flagAd
+        if (key == lastSnapshot && now - lastLearnAt < 10_000) return
+        lastSnapshot = key
+        lastLearnAt = now
+        note((if (flagAd) "AD " else "") + snap)
+    }
+
+    private fun note(line: String) {
         try {
             val f = learnerFile(service)
             val stamp = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US).format(Date())
-            val flag = if (texts.any { isAdMarker(it) }) "AD " else ""
-            f.appendText("$stamp $flag$snap\n")
-            if (f.length() > 400_000) { // keep the newest half
+            f.appendText("$stamp $line\n")
+            if (f.length() > 400_000) {
                 val keep = f.readLines().takeLast(800)
                 f.writeText(keep.joinToString("\n", postfix = "\n"))
             }
