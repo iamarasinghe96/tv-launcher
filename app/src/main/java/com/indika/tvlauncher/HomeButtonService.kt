@@ -174,6 +174,16 @@ class HomeButtonService : AccessibilityService() {
             }
             return true
         }
+        // Blue button: toggle the picture between 16:9 and Zoom 2.
+        if (code == KeyEvent.KEYCODE_PROG_BLUE && blueAspectOn(this)) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
+                Thread {
+                    val msg = AspectSwitcher.toggle(applicationContext)
+                    handler.post { toast(msg) }
+                }.start()
+            }
+            return true
+        }
         if (code in NORMAL_KEYS) return false
         // The remote's YouTube button (4065 on this TCL): straight to SmartTube, no YouTube flash.
         if (code == TCL_YOUTUBE_KEY && smartTubeEnabled(this)) {
@@ -260,6 +270,8 @@ class HomeButtonService : AccessibilityService() {
         private const val TCL_YOUTUBE_KEY = 4065
         private const val HOLD_MS = 700L
 
+        fun blueAspectOn(c: Context) = prefs(c).getBoolean("blue_aspect", true)
+        fun setBlueAspect(c: Context, on: Boolean) = prefs(c).edit().putBoolean("blue_aspect", on).apply()
         fun keyHelperOn(c: Context) = prefs(c).getBoolean("key_helper", true)
 
         fun setKeyHelperOn(c: Context, on: Boolean) {

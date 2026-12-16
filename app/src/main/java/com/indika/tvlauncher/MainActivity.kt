@@ -511,7 +511,11 @@ class MainActivity : Activity() {
         })
         items.add("Show the vision board now" to { showVisionBoard() })
         items.add("Preview festival decorations" to { previewDecorations() })
-        items.add("Aspect ratio test (read-only)" to { runAspectTest() })
+        items.add((if (HomeButtonService.blueAspectOn(this)) "Blue button = 16:9 / Zoom 2: ON (turn off)" else "Blue button = 16:9 / Zoom 2: OFF (turn on)") to {
+            val on = !HomeButtonService.blueAspectOn(this)
+            HomeButtonService.setBlueAspect(this, on)
+            Toast.makeText(this, if (on) "Blue button now switches 16:9 / Zoom 2" else "Blue button back to normal", Toast.LENGTH_SHORT).show()
+        })
         items.add("Check for launcher updates (now ${Updater.currentName(this)})" to { checkForUpdate(force = true) })
 
         AlertDialog.Builder(this)
