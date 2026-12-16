@@ -318,6 +318,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         Log.i(TAG, "ad started")
+        if (learnerOn(service)) note("COVER ON")
         preloadPhoto()
     }
 
@@ -339,6 +340,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         overlay = null
         countText = null
         Log.i(TAG, "ad over")
+        if (learnerOn(service)) note("COVER OFF" + (if (endLo != 0L) " (timer read)" else ""))
     }
 
     /** Counts down with Prime's timer, once a second; shows "··" until the timer has been read. */
@@ -486,10 +488,10 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         const val PRIME = "com.amazon.amazonvideo.livingroom"
         // Where Prime's "Ad 0:14" pill sits, as parts of the screen (measured from your video),
         // with a little margin. The cover's window is cut to exactly this.
-        private const val PILL_L = 0.842f
-        private const val PILL_R = 0.952f
-        private const val PILL_T = 0.048f
-        private const val PILL_B = 0.122f
+        private const val PILL_L = 0.868f
+        private const val PILL_R = 0.953f
+        private const val PILL_T = 0.061f
+        private const val PILL_B = 0.115f
         private const val END_LEAD_MS = 150L
         private const val MAX_AD_MS = 5 * 60_000L
 
@@ -501,14 +503,29 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         fun setLearner(c: Context, on: Boolean) = prefs(c).edit().putBoolean("prime_learner", on).apply()
         fun learnerFile(c: Context) = File(c.getExternalFilesDir(null), "prime-learner.txt")
 
-        /** Lines the learner saw: ad-flagged ones first, then the most recent. */
+        /** A short, tidy account of the last few ad breaks. */
         fun learnerSummary(c: Context): List<String> {
             val lines = try { learnerFile(c).readLines() } catch (_: Throwable) { emptyList() }
-            if (lines.isEmpty()) return listOf("Nothing yet. Play something on Prime Video until an ad comes on, then look here.")
-            val ads = lines.filter { " AD " in it }.takeLast(15)
-            val recent = lines.takeLast(25)
-            return listOf("Ad screens spotted: ${lines.count { " AD " in it }} of ${lines.size} screens") +
-                ads.map { "AD ▸ " + it.take(300) } + listOf("— most recent screens —") + recent.map { it.take(300) }
+            data class Break(val start: String, var end: String? = null, var firstRead: String? = null, var reads: Int = 0)
+            val breaks = ArrayList<Break>()
+            for (l in lines) {
+                val stamp = l.take(15)
+                when {
+                    "COVER ON" in l -> breaks += Break(stamp.substring(7))
+                    "COVER OFF" in l -> breaks.lastOrNull()?.takeIf { it.end == null }?.end = stamp.substring(7)
+                    "timer read:" in l -> breaks.lastOrNull()?.takeIf { it.end == null }?.let { b ->
+                        val t = Regex("""\d:\d{2}""").find(l)?.value
+                        if (t != null) { b.reads++; if (b.firstRead == null) b.firstRead = t }
+                    }
+                }
+            }
+            if (breaks.isEmpty()) return listOf("No ad breaks covered yet.")
+            return listOf("Ad breaks covered: ${breaks.size}") + breaks.takeLast(8).reversed().map { b ->
+                "🛡️ ${b.start} → ${b.end ?: "…"}   " +
+                    (b.firstRead?.let { "Prime's timer first read $it, read ${b.reads}×" } ?: "timer not read")
+            }
         }
+
+        fun clearLearner(c: Context) = try { learnerFile(c).delete() } catch (_: Throwable) { false }
     }
 }
