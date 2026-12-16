@@ -86,7 +86,10 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         val marker = texts.firstOrNull { isAdMarker(it) }
         if (marker != null) {
             missed = 0
-            val left = secondsIn(marker) ?: texts.filter { "ad" in it.lowercase() }.firstNotNullOfOrNull { secondsIn(it) }
+            // "Ad 1:32" in one piece, or "Ad" with the time as a separate label next to it.
+            val left = secondsIn(marker)
+                ?: texts.filter { "ad" in it.lowercase() }.firstNotNullOfOrNull { secondsIn(it) }
+                ?: texts.firstOrNull { Regex("""^(desc:)?\s*\d{1,2}:\d{2}\s*$""").matches(it) }?.let { secondsIn(it) }
             if (!inAd) startAd()
             if (left != null) { lastLeft = left; leftAt = SystemClock.uptimeMillis() }
             updateCount(left)
