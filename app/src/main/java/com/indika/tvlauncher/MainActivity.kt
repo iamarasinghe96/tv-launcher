@@ -511,12 +511,28 @@ class MainActivity : Activity() {
         })
         items.add("Show the vision board now" to { showVisionBoard() })
         items.add("Preview festival decorations" to { previewDecorations() })
+        items.add("Aspect ratio test (read-only)" to { runAspectTest() })
         items.add("Check for launcher updates (now ${Updater.currentName(this)})" to { checkForUpdate(force = true) })
 
         AlertDialog.Builder(this)
             .setTitle(R.string.app_name)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
+    }
+
+    /** Read-only check: can the launcher see TCL's aspect-ratio setting? */
+    private fun runAspectTest() {
+        Toast.makeText(this, "Testing...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val (verdict, report) = try { AspectProbe.run(applicationContext) } catch (t: Throwable) { "Test crashed: $t" to "" }
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("Aspect ratio test")
+                    .setMessage(verdict + "\n\n" + report.take(1500))
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }.start()
     }
 
     /** Which remote buttons open which app, plus setting one up and resetting them. */

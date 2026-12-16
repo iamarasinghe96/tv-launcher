@@ -45,6 +45,9 @@
         android:supportsRtl="true"
         android:theme="@style/LauncherTheme">
 
+        <!-- TCL picture library, optional: used only by the read-only aspect test -->
+        <uses-library android:name="com.tcl.tv.display" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:clearTaskOnLaunch="true"
