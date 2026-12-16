@@ -49,7 +49,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         override fun run() {
             if (!running) return
             scan()
-            handler.postDelayed(this, 700)
+            handler.postDelayed(this, if (inAd) 700 else 450)
         }
     }
 
@@ -144,11 +144,13 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         val full = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
         r.hardwareBuffer.close()
         val w = full.width; val h = full.height
-        val x0 = (w * 0.72).toInt(); val y0 = (h * 0.02).toInt()
-        val cw = (w * 0.26).toInt(); val ch = (h * 0.16).toInt()
+        val x0 = (w * PILL_L).toInt(); val y0 = (h * PILL_T).toInt()
+        val cw = (w * (PILL_R - PILL_L)).toInt(); val ch = (h * (PILL_B - PILL_T)).toInt()
         val px = IntArray(cw * ch)
         full.getPixels(px, 0, cw, x0, y0, cw, ch)
-        val corner = android.graphics.Bitmap.createBitmap(full, x0, y0, cw, ch)
+        // Enlarged 3x so the small "Ad 0:14" reads reliably.
+        val corner = android.graphics.Bitmap.createScaledBitmap(
+            android.graphics.Bitmap.createBitmap(full, x0, y0, cw, ch), cw * 3, ch * 3, true)
         var yellow = 0; var blue = 0
         for (c in px) {
             val rr = (c shr 16) and 255; val gg = (c shr 8) and 255; val bb = c and 255
@@ -328,8 +330,9 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     /** Counts down with Prime's timer, once a second; shows "··" until the timer has been read. */
     private fun updateCount() {
         val t = countText ?: return
+        // Shifted 0.9 s so the numbers flip together with Prime's (the end time is already right).
         t.text = if (lastLeft < 0) "··" else
-            fmt(maxOf(1, lastLeft - ((SystemClock.uptimeMillis() - leftAt) / 1000).toInt()))
+            fmt(maxOf(1, lastLeft - ((SystemClock.uptimeMillis() - leftAt + SHOW_AHEAD_MS) / 1000).toInt()))
     }
 
     private fun fmt(s: Int) = "%d:%02d".format(s / 60, s % 60)
@@ -345,8 +348,8 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             override fun dispatchDraw(canvas: android.graphics.Canvas) {
                 super.dispatchDraw(canvas)
                 // Window onto Prime's "Ad 0:14" pill, top right.
-                canvas.drawRoundRect(width * 0.72f, height * 0.02f, width * 0.98f, height * 0.18f,
-                    dp(24f).toFloat(), dp(24f).toFloat(), clear)
+                val hh = height * (PILL_B - PILL_T)
+                canvas.drawRoundRect(width * PILL_L, height * PILL_T, width * PILL_R, height * PILL_B, hh / 2, hh / 2, clear)
             }
         }.apply {
             setBackgroundColor(Color.BLACK)
@@ -465,6 +468,13 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     companion object {
         private const val TAG = "PrimeAdGuard"
         const val PRIME = "com.amazon.amazonvideo.livingroom"
+        // Where Prime's "Ad 0:14" pill sits, as parts of the screen (measured from your video),
+        // with a little margin. The cover's window is cut to exactly this.
+        private const val PILL_L = 0.842f
+        private const val PILL_R = 0.952f
+        private const val PILL_T = 0.048f
+        private const val PILL_B = 0.122f
+        private const val SHOW_AHEAD_MS = 900L
         private const val MAX_AD_MS = 5 * 60_000L
 
         @Suppress("DEPRECATION")
