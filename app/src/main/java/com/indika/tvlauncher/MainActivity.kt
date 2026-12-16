@@ -2,7 +2,6 @@ package com.indika.tvlauncher
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -388,84 +387,179 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun pickClockStyle() {
-        AlertDialog.Builder(this)
-            .setTitle("Clock style")
-            .setSingleChoiceItems(CLOCK_NAMES, clockStyle()) { d, which ->
-                getSharedPreferences("launcher", MODE_PRIVATE).edit().putInt("clock_style", which).apply()
-                applyClockStyle()
-                d.dismiss()
-            }
-            .show()
+    // ======================= Menu (side panel) =======================
+
+    private val sheet by lazy { MenuSheet(this) }
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+    private fun I(t: String) = MenuSheet.Item.Info(t)
+
+    /** Hold OK on the settings button (or select the profile picture) for launcher options. */
+    private fun showLauncherMenu() = sheet.show(mainPage())
+
+    private fun mainPage() = MenuSheet.Page("Family Home", "Version ${Updater.currentName(this)}") {
+        val list = ArrayList<MenuSheet.Item>()
+        update?.let { u ->
+            list += MenuSheet.Item.Action("Update to ${u.name}", "A new version is ready", accent = true) { installUpdate() }
+        }
+        list += MenuSheet.Item.Nav("Photos", "Reload, photo folder") { photosPage() }
+        list += MenuSheet.Item.Nav("Apps", "Hidden apps, browser pop-ups") { appsPage() }
+        list += MenuSheet.Item.Nav("Clock", CLOCK_NAMES[clockStyle()]) { clockPage() }
+        list += MenuSheet.Item.Nav("Remote buttons", "Shortcuts, 16:9 / Zoom 2") { remotePage() }
+        list += MenuSheet.Item.Toggle("Guest mode", "Red button · no vision board", VisionBoardActivity.guestMode(this)) {
+            val on = !VisionBoardActivity.guestMode(this)
+            VisionBoardActivity.setGuestMode(this, on)
+            toast(if (on) "Guest mode on" else "Guest mode off")
+        }
+        list += MenuSheet.Item.Nav("Extras", "Vision board, festivals") { extrasPage() }
+        list += MenuSheet.Item.Nav("Updates", "Check for a new version") { updatesPage() }
+        list
     }
 
-    /** Tick the apps that shouldn't be allowed to throw you into the browser. */
-    private fun pickPopupBlocking() {
-        val apps = adapter.apps
-        if (apps.isEmpty()) return
-        val blocked = HomeButtonService.blockedApps(this).toMutableSet()
-        val checked = BooleanArray(apps.size) { apps[it].key in blocked }
-        AlertDialog.Builder(this)
-            .setTitle("Block browser pop-ups from")
-            .setMultiChoiceItems(apps.map { it.label }.toTypedArray(), checked) { _, which, on ->
-                if (on) blocked.add(apps[which].key) else blocked.remove(apps[which].key)
+    private fun photosPage() = MenuSheet.Page("Photos") {
+        listOf(
+            MenuSheet.Item.Action("Reload photos", "Pick up newly copied pictures") { rotator.start(); toast("Reloading photos") },
+            MenuSheet.Item.Nav("Where do photos go?") {
+                MenuSheet.Page("Photo folders", "Copy pictures into any of these on the TV") {
+                    rotator.folders().map { I(it.path) } +
+                        I("Name one picture profile.jpg to use it as the round picture at the top left.")
+                }
+            },
+        )
+    }
+
+    private fun appsPage() = MenuSheet.Page("Apps") {
+        listOf(
+            MenuSheet.Item.Toggle("Show hidden apps", null, showHidden) { showHidden = !showHidden; reloadApps() },
+            MenuSheet.Item.Nav("Block browser pop-ups", "Apps that can't throw you into the browser") { popupPage() },
+        )
+    }
+
+    private fun popupPage() = MenuSheet.Page("Block pop-ups", "Ticked apps can't open ads in the browser") {
+        val blocked = HomeButtonService.blockedApps(this)
+        adapter.apps.map { app ->
+            MenuSheet.Item.Choice(app.label, null, app.key in blocked) {
+                val set = HomeButtonService.blockedApps(this).toMutableSet()
+                if (!set.remove(app.key)) set.add(app.key)
+                HomeButtonService.setBlockedApps(this, set)
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                HomeButtonService.setBlockedApps(this, blocked)
-                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun clockPage() = MenuSheet.Page("Clock") {
+        CLOCK_NAMES.mapIndexed { i, name ->
+            MenuSheet.Item.Choice(name, null, clockStyle() == i) {
+                getSharedPreferences("launcher", MODE_PRIVATE).edit().putInt("clock_style", i).commit()
+                applyClockStyle()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
+    }
+
+    private fun remotePage() = MenuSheet.Page("Remote buttons") {
+        val full = HomeButtonService.keyHelperOn(this)
+        val list = ArrayList<MenuSheet.Item>()
+        list += MenuSheet.Item.Nav("What the buttons do") {
+            MenuSheet.Page("Button shortcuts") {
+                HomeButtonService.describeButtons(this).map { I(it) } +
+                    listOfNotNull(
+                        if (HomeButtonService.blueAspectOn(this)) I("Blue button → 16:9 / Zoom 2") else null,
+                        if (HomeButtonService.redGuestOn(this)) I("Red button → Guest mode") else null,
+                    )
+            }
+        }
+        list += MenuSheet.Item.Action("Switch 16:9 / Zoom 2 now", close = false) {
+            Thread {
+                val msg = AspectSwitcher.toggle(applicationContext)
+                runOnUiThread { toast(msg) }
+            }.start()
+        }
+        list += MenuSheet.Item.Toggle("Blue button = 16:9 / Zoom 2", null, HomeButtonService.blueAspectOn(this)) {
+            HomeButtonService.setBlueAspect(this, !HomeButtonService.blueAspectOn(this))
+        }
+        list += MenuSheet.Item.Toggle("Red button = Guest mode", null, HomeButtonService.redGuestOn(this)) {
+            HomeButtonService.setRedGuest(this, !HomeButtonService.redGuestOn(this))
+        }
+        list += MenuSheet.Item.Nav("Set up a button", "Make a button open an app") { buttonAppPage() }
+        list += MenuSheet.Item.Action("Set a button for 16:9 / Zoom 2", "Then press it within 20 seconds") {
+            HomeButtonService.startLearning(this, HomeButtonService.ASPECT)
+            toast("Now press the button you want")
+        }
+        list += MenuSheet.Item.Action("Show a button's code", "Then press any button") {
+            HomeButtonService.startLearning(this, HomeButtonService.SHOW_CODE)
+            toast("Now press any button")
+        }
+        list += MenuSheet.Item.Nav(
+            "Button helper: " + if (full) "Full" else "Light",
+            if (full) "Shortcuts work; hold gear for power menu" else "Shortcuts off; power and volume hold normally",
+        ) {
+            MenuSheet.Page("Button helper") {
+                listOf(
+                    MenuSheet.Item.Choice("Full", "Shortcuts work. Hold the gear button for restart / turn off.", full) {
+                        HomeButtonService.setKeyHelperOn(this, true)
+                    },
+                    MenuSheet.Item.Choice("Light", "Holding power and volume work normally. Shortcuts stop.", !full) {
+                        HomeButtonService.setKeyHelperOn(this, false)
+                    },
+                )
+            }
+        }
+        list += MenuSheet.Item.Nav("Reset buttons", "Back to normal (YouTube still opens SmartTube)") {
+            MenuSheet.Page("Reset buttons?", "Buttons you set up go back to what they did before") {
+                listOf(
+                    MenuSheet.Item.Action("Reset", accent = true) {
+                        HomeButtonService.clearButtons(this)
+                        toast("Remote buttons are back to normal")
+                    },
+                    MenuSheet.Item.Action("Cancel") {},
+                )
+            }
+        }
+        list
     }
 
     /** Choose an app, then press the remote button (e.g. Stan) that should open it. */
-    private fun pickAppForButton() {
-        val apps = adapter.apps
-        if (apps.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle("Which app should the button open?")
-            .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
-                val app = apps[which]
+    private fun buttonAppPage() = MenuSheet.Page("Which app?", "Then press the remote button for it") {
+        adapter.apps.map { app ->
+            MenuSheet.Item.Action(app.label) {
                 HomeButtonService.startLearning(this, app.key)
-                Toast.makeText(
-                    this,
-                    "Now press the remote button that should open ${app.label} (e.g. Stan)",
-                    Toast.LENGTH_LONG,
-                ).show()
+                Toast.makeText(this, "Now press the button that should open ${app.label}", Toast.LENGTH_LONG).show()
             }
-            .show()
+        }
+    }
+
+    private fun extrasPage() = MenuSheet.Page("Extras") {
+        listOf(
+            MenuSheet.Item.Action("Show the vision board") { showVisionBoard() },
+            MenuSheet.Item.Action("Preview festival decorations") { previewDecorations() },
+        )
+    }
+
+    private fun updatesPage() = MenuSheet.Page("Updates", "Now on version ${Updater.currentName(this)}") {
+        listOfNotNull(
+            update?.let { u -> MenuSheet.Item.Action("Update to ${u.name}", accent = true) { installUpdate() } },
+            MenuSheet.Item.Action("Check for updates") { checkForUpdate(force = true) },
+        )
     }
 
     /** Hold OK on an app to move, hide or inspect it. */
-    private fun showAppMenu(app: AppEntry, pos: Int) {
-        val options = listOf(
-            "Open",
-            "Move to front",
-            "Move left",
-            "Move right",
-            if (app.hidden) "Unhide" else "Hide",
-            "App info",
-        )
-        AlertDialog.Builder(this)
-            .setTitle(app.label)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> launch(app)
-                    1 -> moveApp(pos, 0)
-                    2 -> moveApp(pos, pos - 1)
-                    3 -> moveApp(pos, pos + 1)
-                    4 -> {
-                        repo.setHidden(app.key, !app.hidden)
-                        reloadApps()
-                    }
-                    5 -> safeStart(
+    private fun showAppMenu(app: AppEntry, pos: Int) = sheet.show(
+        MenuSheet.Page(app.label) {
+            listOf(
+                MenuSheet.Item.Action("Open") { launch(app) },
+                MenuSheet.Item.Action("Move to front") { moveApp(pos, 0) },
+                MenuSheet.Item.Action("Move left") { moveApp(pos, pos - 1) },
+                MenuSheet.Item.Action("Move right") { moveApp(pos, pos + 1) },
+                MenuSheet.Item.Action(if (app.hidden) "Unhide" else "Hide") {
+                    repo.setHidden(app.key, !app.hidden); reloadApps()
+                },
+                MenuSheet.Item.Action("App info") {
+                    safeStart(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.key}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
-                }
-            }
-            .show()
-    }
+                },
+            )
+        }
+    )
 
     private fun moveApp(from: Int, to: Int) {
         val list = adapter.apps.toMutableList()
@@ -475,126 +569,6 @@ class MainActivity : Activity() {
         repo.saveOrder(list.map { it.key })
         adapter.submit(list)
         focusApp(to)
-    }
-
-    /** Hold OK on the settings button (or select the profile picture) for launcher options. */
-    private fun showLauncherMenu() {
-        val items = ArrayList<Pair<String, () -> Unit>>()
-        update?.let { u -> items.add("Update to version ${u.name}" to { installUpdate() }) }
-        items.add((if (showHidden) "Stop showing hidden apps" else "Show hidden apps") to {
-            showHidden = !showHidden
-            reloadApps()
-        })
-        items.add("Reload photos" to { rotator.start() })
-        items.add("Where do my photos go?" to {
-            AlertDialog.Builder(this)
-                .setTitle("Photo folder")
-                .setMessage(
-                    "Copy photos into any of these folders on the TV:\n\n" +
-                        rotator.folders().joinToString("\n") { it.path } +
-                        "\n\nName one picture profile.jpg to use it as the round picture at the top left."
-                )
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
-        })
-        items.add("Remote buttons" to { showRemoteButtons() })
-        items.add(("Clock style: " + CLOCK_NAMES[clockStyle()]) to { pickClockStyle() })
-        items.add("Block browser pop-ups from apps" to { pickPopupBlocking() })
-        items.add((if (VisionBoardActivity.guestMode(this)) "Guest mode: ON (turn off)" else "Guest mode: OFF (turn on)") to {
-            val on = !VisionBoardActivity.guestMode(this)
-            VisionBoardActivity.setGuestMode(this, on)
-            Toast.makeText(
-                this,
-                if (on) "Guest mode on: no vision board" else "Guest mode off: vision board each morning",
-                Toast.LENGTH_SHORT,
-            ).show()
-        })
-        items.add("Show the vision board now" to { showVisionBoard() })
-        items.add("Preview festival decorations" to { previewDecorations() })
-        items.add((if (HomeButtonService.blueAspectOn(this)) "Blue button = 16:9 / Zoom 2: ON (turn off)" else "Blue button = 16:9 / Zoom 2: OFF (turn on)") to {
-            val on = !HomeButtonService.blueAspectOn(this)
-            HomeButtonService.setBlueAspect(this, on)
-            Toast.makeText(this, if (on) "Blue button now switches 16:9 / Zoom 2" else "Blue button back to normal", Toast.LENGTH_SHORT).show()
-        })
-        items.add("Check for launcher updates (now ${Updater.currentName(this)})" to { checkForUpdate(force = true) })
-
-        AlertDialog.Builder(this)
-            .setTitle(R.string.app_name)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .show()
-    }
-
-    /** Read-only check: can the launcher see TCL's aspect-ratio setting? */
-    private fun runAspectTest() {
-        Toast.makeText(this, "Testing...", Toast.LENGTH_SHORT).show()
-        Thread {
-            val (verdict, report) = try { AspectProbe.run(applicationContext) } catch (t: Throwable) { "Test crashed: $t" to "" }
-            runOnUiThread {
-                AlertDialog.Builder(this)
-                    .setTitle("Aspect ratio test")
-                    .setMessage(verdict + "\n\n" + report.take(1500))
-                    .setPositiveButton("OK", null)
-                    .show()
-            }
-        }.start()
-    }
-
-    /** Which remote buttons open which app, plus setting one up and resetting them. */
-    private fun showRemoteButtons() {
-        val lines = HomeButtonService.describeButtons(this)
-        val full = HomeButtonService.keyHelperOn(this)
-        val items = lines + listOf(
-            "+ Set up a button",
-            "+ Set a button to switch 16:9 / Zoom 2",
-            "Show a button's code",
-            "Switch 16:9 / Zoom 2 now (test)",
-            "Reset buttons to normal",
-            if (full) "Button helper: FULL (switch to Light)" else "Button helper: LIGHT (switch to Full)",
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Remote buttons")
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which - lines.size) {
-                    0 -> pickAppForButton()
-                    1 -> {
-                        HomeButtonService.startLearning(this, HomeButtonService.ASPECT)
-                        Toast.makeText(this, "Now press the button you want (within 20 seconds)", Toast.LENGTH_LONG).show()
-                    }
-                    2 -> {
-                        HomeButtonService.startLearning(this, HomeButtonService.SHOW_CODE)
-                        Toast.makeText(this, "Now press any button (within 20 seconds)", Toast.LENGTH_LONG).show()
-                    }
-                    3 -> Thread {
-                        val msg = AspectSwitcher.toggle(applicationContext)
-                        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
-                    }.start()
-                    4 -> AlertDialog.Builder(this)
-                        .setTitle("Reset remote buttons?")
-                        .setMessage("Buttons you set up go back to what they did before. YouTube still opens SmartTube.")
-                        .setPositiveButton("Reset") { _, _ ->
-                            HomeButtonService.clearButtons(this)
-                            Toast.makeText(this, "Remote buttons are back to normal", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                    5 -> AlertDialog.Builder(this)
-                        .setTitle(if (full) "Switch to Light?" else "Switch to Full?")
-                        .setMessage(
-                            if (full) "Light: holding power (restart / turn off) and volume work normally again. " +
-                                "Your custom buttons stop working, and Home briefly shows Google's screen first."
-                            else "Full: your custom buttons work (YouTube to SmartTube, Stan, gear). " +
-                                "Holding power or volume won't repeat; hold the gear button for the power menu instead."
-                        )
-                        .setPositiveButton("Switch") { _, _ ->
-                            HomeButtonService.setKeyHelperOn(this, !full)
-                            Toast.makeText(this, "Changes within a few seconds", Toast.LENGTH_SHORT).show()
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                    else -> showRemoteButtons() // tapping a line just keeps the list open
-                }
-            }
-            .show()
     }
 
     private companion object {

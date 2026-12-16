@@ -193,6 +193,15 @@ class HomeButtonService : AccessibilityService() {
             }
             return true
         }
+        // Red button: guest mode on / off.
+        if (code == KeyEvent.KEYCODE_PROG_RED && redGuestOn(this)) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
+                val on = !VisionBoardActivity.guestMode(this)
+                VisionBoardActivity.setGuestMode(this, on)
+                toast(if (on) "Guest mode on" else "Guest mode off")
+            }
+            return true
+        }
         // Blue button (or any button set up for it): toggle the picture between 16:9 and Zoom 2.
         val mapped0 = p0.getString("$MAP_PREFIX$code", null)
         if ((code == KeyEvent.KEYCODE_PROG_BLUE && blueAspectOn(this)) || mapped0 == ASPECT) {
@@ -296,6 +305,8 @@ class HomeButtonService : AccessibilityService() {
         private const val TCL_YOUTUBE_KEY = 4065
         private const val HOLD_MS = 700L
 
+        fun redGuestOn(c: Context) = prefs(c).getBoolean("red_guest", true)
+        fun setRedGuest(c: Context, on: Boolean) = prefs(c).edit().putBoolean("red_guest", on).apply()
         fun blueAspectOn(c: Context) = prefs(c).getBoolean("blue_aspect", true)
         fun setBlueAspect(c: Context, on: Boolean) = prefs(c).edit().putBoolean("blue_aspect", on).apply()
         fun keyHelperOn(c: Context) = prefs(c).getBoolean("key_helper", true)

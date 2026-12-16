@@ -263,7 +263,8 @@ class VisionBoardActivity : Activity() {
             .flatMap { it.listFiles()?.toList() ?: emptyList() }
             .filter { it.isFile && it.extension.lowercase() in EXTENSIONS }
 
-        private fun prefs(c: Context) = c.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        @Suppress("DEPRECATION") // shared with the button helper, which runs in its own process
+        private fun prefs(c: Context) = c.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS)
 
         fun guestMode(c: Context) = prefs(c).getBoolean("guest_mode", false)
 
