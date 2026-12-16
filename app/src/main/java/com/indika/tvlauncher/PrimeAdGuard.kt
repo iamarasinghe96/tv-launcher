@@ -118,7 +118,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
 
     // ---------- ad markers ----------
     private val adWord = Regex("""(?i)^(desc:)?\s*(ad|ads|advert|advertisement|sponsored)\s*($|\d|·|•|:|\(|of\b|-)""")
-    private val adPhrase = Regex("""(?i)\b(ad\s*\d+\s*of\s*\d+|ad break|ads? remaining|your video will (resume|play)|video will resume|resumes in)\b""")
+    private val adPhrase = Regex("""(?i)\b(ad\s*\d+\s*of\s*\d+|ad break|ads? remaining|your video will (resume|play)|video will resume|resumes in|add to amazon (cart|basket)|details and delivery)\b""")
     private val adId = Regex("""(?i)^id:.*(ad_?(timer|countdown|badge|label|progress|indicator|break|overlay|marker)|advert)""")
 
     private fun isAdMarker(s: String) = adWord.containsMatchIn(s) || adPhrase.containsMatchIn(s) || adId.containsMatchIn(s)
