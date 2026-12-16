@@ -49,7 +49,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         override fun run() {
             if (!running) return
             scan()
-            handler.postDelayed(this, 1_000)
+            handler.postDelayed(this, 700)
         }
     }
 
@@ -64,7 +64,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             if (learnerOn(service)) note("App in front: $pkg")
         }
         if (isPrime(pkg)) {
-            if (!running) { running = true; handler.post(tick); preloadPhoto() }
+            if (!running) { running = true; handler.post(tick); preloadPhoto(); warmUp() }
         } else if (pkg != null && running && !isOverlayPkg(pkg)) {
             stop()
         }
@@ -104,19 +104,15 @@ class PrimeAdGuard(private val service: AccessibilityService) {
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
                         shotBusy = false
+                        val shotAt = SystemClock.uptimeMillis()
                         val stats = try { badgeStats(r) } catch (t: Throwable) { Stats(error = t.javaClass.simpleName) }
                         val primeNow = pkg == null || isPrime(pkg)
+                        // Cover and mute straight away; the timer is read afterwards and only sets the countdown.
+                        decide(texts, nodes, stats, primeNow)
                         val corner = stats.corner
-                        if (corner != null && (stats.badge || (inAd && stats.yellow > 0))) {
-                            readCorner(corner) { text ->
-                                stats.read = text
-                                corner.recycle()
-                                decide(texts, nodes, stats, primeNow)
-                            }
-                        } else {
-                            corner?.recycle()
-                            decide(texts, nodes, stats, primeNow)
-                        }
+                        if (corner != null && inAd) {
+                            readCorner(corner) { text -> corner.recycle(); onTimerRead(text, shotAt) }
+                        } else corner?.recycle()
                     }
                     override fun onFailure(code: Int) {
                         shotBusy = false
@@ -178,7 +174,6 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         val now0 = SystemClock.uptimeMillis()
         if (now0 < coolUntil) return
         val marker = texts.firstOrNull { isAdMarker(it) }
-        val readLeft = stats?.read?.let { secondsIn(it) }
         // Once our cover is up, the screenshot shows our photo (not black), so only the corner
         // window onto Prime's pill is checked: the yellow "Ad" still shows there.
         val seen = stats != null && stats.error == null &&
@@ -188,19 +183,16 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         if (adNow) {
             missed = 0
             // "Ad 1:32" in one piece, or "Ad" with the time as a separate label next to it.
-            val left = readLeft ?: marker?.let { secondsIn(it) }
+            val left = marker?.let { secondsIn(it) }
                 ?: texts.filter { "ad" in it.lowercase() }.firstNotNullOfOrNull { secondsIn(it) }
                 ?: texts.firstOrNull { Regex("""^(desc:)?\s*\d{1,2}:\d{2}\s*$""").matches(it) }?.let { secondsIn(it) }
             // Prime's timer at 0:01 or less: the ad is ending, give the show back now.
             if (left != null && left <= 1) { finishEarly(); return }
             if (!inAd) startAd()
-            if (left != null) { lastLeft = left; leftAt = SystemClock.uptimeMillis() }
-            updateCount(left)
-            scheduleEarlyEnd()
+            if (left != null) { lastLeft = left; leftAt = SystemClock.uptimeMillis(); scheduleEarlyEnd() }
         } else if (inAd) {
             missed++
             if (missed >= 3 || SystemClock.uptimeMillis() - adStart > MAX_AD_MS) endAd()
-            else updateCount(null)
         }
     }
 
@@ -237,6 +229,29 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     }
 
     // ---------- cover + mute ----------
+    /** Prime's timer as read from the screenshot taken at [shotAt]. */
+    private fun onTimerRead(text: String?, shotAt: Long) {
+        if (learnerOn(service)) note("timer read: \"${text ?: ""}\"")
+        val left = text?.let { secondsIn(normalise(it)) } ?: return
+        if (!inAd) return
+        if (left <= 1) { finishEarly(); return }
+        // Keep the earliest-ending estimate, measured from when the picture was taken.
+        lastLeft = left
+        leftAt = shotAt
+        scheduleEarlyEnd()
+        updateCount()
+    }
+
+    /** OCR mix-ups in "0:14": O→0, l/I/|→1, ; or . → : */
+    private fun normalise(t: String): String {
+        val m = Regex("""[0-9OoIl|]{1,2}\s*[:;.]\s*[0-9OoIl|]{2}""").find(t)?.value ?: return t
+        return m.replace(Regex("[Oo]"), "0").replace(Regex("[Il|]"), "1").replace(Regex("""\s*[;.]\s*"""), ":").replace(" ", "")
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() { if (inAd) { updateCount(); handler.postDelayed(this, 250) } }
+    }
+
     private var coolUntil = 0L
     private val earlyEnd = Runnable { if (inAd) finishEarly() }
 
@@ -256,6 +271,8 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     }
 
     private val recognizer by lazy {
+        // ML Kit sets itself up only in the app's main process; the helper runs in its own.
+        com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(service)
         com.google.mlkit.vision.text.TextRecognition.getClient(
             com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS,
         )
@@ -281,12 +298,16 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             weMuted = true
         }
         showCover()
+        updateCount()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
         Log.i(TAG, "ad started")
         preloadPhoto()
     }
 
     private fun endAd() {
         handler.removeCallbacks(earlyEnd)
+        handler.removeCallbacks(ticker)
         if (!inAd) return
         inAd = false
         if (weMuted) {
@@ -295,7 +316,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             weMuted = false
         }
         overlay?.let { v ->
-            v.animate().alpha(0f).setDuration(300).withEndAction {
+            v.animate().alpha(0f).setDuration(0).withEndAction {
                 try { (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Throwable) { }
             }.start()
         }
@@ -304,14 +325,11 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         Log.i(TAG, "ad over")
     }
 
-    private fun updateCount(left: Int?) {
+    /** Counts down with Prime's timer, once a second; shows "··" until the timer has been read. */
+    private fun updateCount() {
         val t = countText ?: return
-        val now = SystemClock.uptimeMillis()
-        t.text = when {
-            left != null -> fmt(left)
-            lastLeft >= 0 -> fmt(maxOf(0, lastLeft - ((now - leftAt) / 1000).toInt()))
-            else -> fmt(((now - adStart) / 1000).toInt()) // no timer shown: count up
-        }
+        t.text = if (lastLeft < 0) "··" else
+            fmt(maxOf(1, lastLeft - ((SystemClock.uptimeMillis() - leftAt) / 1000).toInt()))
     }
 
     private fun fmt(s: Int) = "%d:%02d".format(s / 60, s % 60)
@@ -383,6 +401,18 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             wm.addView(root, lp)
             overlay = root // shown at once, together with the mute
         } catch (t: Throwable) { Log.w(TAG, "cover", t) }
+    }
+
+    private var warmed = false
+
+    /** Loads the text reader before the first ad, so reading the timer is quick when it counts. */
+    private fun warmUp() {
+        if (warmed) return
+        warmed = true
+        try {
+            val b = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888)
+            readCorner(b) { b.recycle() }
+        } catch (_: Throwable) { }
     }
 
     @Volatile private var nextPhoto: android.graphics.Bitmap? = null
