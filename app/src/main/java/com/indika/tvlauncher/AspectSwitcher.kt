@@ -98,26 +98,44 @@ object AspectSwitcher {
         return null
     }
 
-    /** Tries each setAspectRatio overload that takes the aspect-ratio type; returns the last error. */
+    /**
+     * Tries each setAspectRatio overload that takes the aspect-ratio type. Other enum
+     * arguments (such as which picture window) are filled with each of their values,
+     * "MAIN" first, until reading back shows the change. Returns the last error.
+     */
     private fun set(inst: Any?, enumCls: Class<*>, value: Any): String? {
         val cls = inst?.javaClass ?: getter!!.declaringClass
         val setters = cls.methods.filter { it.name == "setAspectRatio" && it.parameterTypes.contains(enumCls) }
             .sortedBy { it.parameterTypes.size }
-        var err: String? = if (setters.isEmpty()) "no setter" else null
+        if (setters.isEmpty()) return "no setter"
+        var err: String? = null
         for (m in setters) {
-            val args = m.parameterTypes.map { t ->
-                when (t) {
-                    enumCls -> value
-                    Int::class.javaPrimitiveType -> 0
-                    Boolean::class.javaPrimitiveType -> true
-                    else -> null
+            m.isAccessible = true
+            val options: List<List<Any?>> = m.parameterTypes.map { t ->
+                when {
+                    t == enumCls -> listOf(value)
+                    t == Int::class.javaPrimitiveType -> listOf(0)
+                    t == Boolean::class.javaPrimitiveType -> listOf(true)
+                    t.isEnum -> t.enumConstants!!.sortedBy { c ->
+                        val n = c.toString().uppercase()
+                        when { "MAIN" in n -> 0; "PIP" in n || "SUB" in n -> 2; else -> 1 }
+                    }
+                    else -> emptyList()
                 }
-            }.toTypedArray()
-            try {
-                m.isAccessible = true
-                m.invoke(inst, *args)
-                return null
-            } catch (t: Throwable) { err = (t.cause ?: t).toString() }
+            }
+            if (options.any { it.isEmpty() }) { err = "setter needs ${m.parameterTypes.joinToString { it.simpleName }}"; continue }
+            var combos: List<List<Any?>> = listOf(emptyList())
+            for (o in options) combos = combos.flatMap { c -> o.map { c + it } }
+            for (args in combos.take(12)) {
+                try {
+                    m.invoke(inst, *args.toTypedArray())
+                    if (read(inst, getter!!)?.toString() == value.toString()) {
+                        Log.i(TAG, "set via ${m.name}(${args.joinToString()})")
+                        return null
+                    }
+                    err = "no change with ${args.joinToString()}"
+                } catch (t: Throwable) { err = (t.cause ?: t).toString().take(160) }
+            }
         }
         return err
     }
