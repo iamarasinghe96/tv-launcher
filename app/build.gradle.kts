@@ -11,8 +11,8 @@ android {
         applicationId = "com.indika.tvlauncher"
         minSdk = 26
         targetSdk = 34
-        versionCode = 48
-        versionName = "5.7"
+        versionCode = 49
+        versionName = "5.8"
     }
 
     // One fixed key so every build can install over the previous one.

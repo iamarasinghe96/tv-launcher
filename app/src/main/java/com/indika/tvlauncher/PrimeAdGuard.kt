@@ -116,6 +116,10 @@ class PrimeAdGuard(private val service: AccessibilityService) {
                     }
                     override fun onFailure(code: Int) {
                         shotBusy = false
+                        // Too soon after the last one: try again shortly instead of waiting a whole round.
+                        if (code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+                            handler.removeCallbacks(tick); handler.postDelayed(tick, 150)
+                        }
                         decide(texts, nodes, Stats(error = "screenshot refused ($code)"), pkg == null || isPrime(pkg))
                     }
                 })
@@ -132,7 +136,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         var read: String? = null
         // Prime's video is blacked out in the TV's screenshots, so the pill shows as yellow "Ad"
         // on black (seen: yellow≈195, screen 99% black). With a visible picture, the blue pill counts.
-        val badge get() = error == null && yellow in 60..2500 && blackPct >= 85
+        val badge get() = error == null && yellow in 40..2500 && blackPct >= 70
         override fun toString() = error ?: ("badge yellow=$yellow blue=$blue, screen black=$blackPct%" +
             (read?.let { ", read \"$it\"" } ?: ""))
     }
@@ -236,8 +240,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         if (learnerOn(service)) note("timer read: \"${text ?: ""}\"")
         val left = text?.let { secondsIn(normalise(it)) } ?: return
         if (!inAd) return
-        if (left <= 1) { finishEarly(); return }
-        // Keep the earliest-ending estimate, measured from when the picture was taken.
+        // Prime shows whole seconds, rounded up: "0:05" means 4-5 s left when the picture was taken.
+        // Each reading narrows down when the ad really ends; together they pin it to a fraction of a second.
+        val lo = shotAt + (left - 1) * 1000L
+        val hi = shotAt + left * 1000L
+        if (endLo == 0L || lo > endHi || hi < endLo) { endLo = lo; endHi = hi } // first, or a new ad
+        else { endLo = maxOf(endLo, lo); endHi = minOf(endHi, hi) }
         lastLeft = left
         leftAt = shotAt
         scheduleEarlyEnd()
@@ -258,11 +266,16 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     private val earlyEnd = Runnable { if (inAd) finishEarly() }
 
     /** Ends the cover a moment before Prime's timer runs out, from the last time read. */
+    private var endLo = 0L
+    private var endHi = 0L
+    /** Best guess of when Prime's ad ends (its timer would reach 0). */
+    private fun adEnd() = (endLo + endHi) / 2
+
+    /** Cover and sound come off as Prime's timer turns to 0:01 (a touch early for the screen to catch up). */
     private fun scheduleEarlyEnd() {
         handler.removeCallbacks(earlyEnd)
-        if (lastLeft < 0) return
-        val endAt = leftAt + (lastLeft - 1) * 1000L
-        handler.postAtTime(earlyEnd, maxOf(SystemClock.uptimeMillis(), endAt))
+        if (endLo == 0L) return
+        handler.postAtTime(earlyEnd, maxOf(SystemClock.uptimeMillis(), adEnd() - 1000L - END_LEAD_MS))
     }
 
     private fun finishEarly() {
@@ -294,6 +307,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         missed = 0
         adStart = SystemClock.uptimeMillis()
         lastLeft = -1
+        endLo = 0L; endHi = 0L
         val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (!am.isStreamMute(AudioManager.STREAM_MUSIC)) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
@@ -330,9 +344,11 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     /** Counts down with Prime's timer, once a second; shows "··" until the timer has been read. */
     private fun updateCount() {
         val t = countText ?: return
-        // Shifted 0.9 s so the numbers flip together with Prime's (the end time is already right).
-        t.text = if (lastLeft < 0) "··" else
-            fmt(maxOf(1, lastLeft - ((SystemClock.uptimeMillis() - leftAt + SHOW_AHEAD_MS) / 1000).toInt()))
+        // Same rounding as Prime (whole seconds, rounded up), from the pinned-down end time.
+        t.text = if (endLo == 0L) "··" else {
+            val ms = adEnd() - SystemClock.uptimeMillis()
+            fmt(maxOf(1, ((ms + 999) / 1000).toInt()))
+        }
     }
 
     private fun fmt(s: Int) = "%d:%02d".format(s / 60, s % 60)
@@ -474,7 +490,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         private const val PILL_R = 0.952f
         private const val PILL_T = 0.048f
         private const val PILL_B = 0.122f
-        private const val SHOW_AHEAD_MS = 900L
+        private const val END_LEAD_MS = 150L
         private const val MAX_AD_MS = 5 * 60_000L
 
         @Suppress("DEPRECATION")
