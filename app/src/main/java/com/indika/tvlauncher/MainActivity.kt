@@ -534,6 +534,13 @@ class MainActivity : Activity() {
         listOf(
             MenuSheet.Item.Action("Show the vision board") { showVisionBoard() },
             MenuSheet.Item.Action("Preview festival decorations") { previewDecorations() },
+            MenuSheet.Item.Action("Sound output test (read-only)", "Finds the speaker setting for the yellow button", close = false) {
+                toast("Testing...")
+                Thread {
+                    val lines = try { SoundProbe.run(applicationContext) } catch (t: Throwable) { listOf("Test crashed: $t") }
+                    runOnUiThread { sheet.push(MenuSheet.Page("Sound test") { lines.map { I(it) } }) }
+                }.start()
+            },
         )
     }
 

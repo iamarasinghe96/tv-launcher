@@ -47,6 +47,7 @@
 
         <!-- TCL picture library, optional: used only by the read-only aspect test -->
         <uses-library android:name="com.tcl.tv.display" android:required="false" />
+        <uses-library android:name="com.tcl.tvinput" android:required="false" />
 
         <activity
             android:name=".MainActivity"
