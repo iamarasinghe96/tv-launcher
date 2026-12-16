@@ -344,7 +344,7 @@ class HomeButtonService : AccessibilityService() {
     }
 
     private fun toast(text: String) {
-        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+        Bubble.show(this, text)
     }
 
     private fun labelOf(pkg: String): String = try {

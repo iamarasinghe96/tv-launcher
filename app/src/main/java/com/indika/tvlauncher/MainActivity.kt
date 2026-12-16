@@ -246,7 +246,7 @@ class MainActivity : Activity() {
         try {
             startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(this, "Couldn't open that", Toast.LENGTH_SHORT).show()
+            Bubble.show(this, "Couldn't open that")
         }
     }
 
@@ -285,7 +285,7 @@ class MainActivity : Activity() {
 
     private fun showVisionBoard() {
         if (VisionBoardActivity.files(this).isEmpty()) {
-            Toast.makeText(this, "Add pictures to Pictures/VisionBoard first", Toast.LENGTH_LONG).show()
+            Bubble.show(this, "Add pictures to Pictures/VisionBoard first")
             return
         }
         startActivity(Intent(this, VisionBoardActivity::class.java))
@@ -304,20 +304,20 @@ class MainActivity : Activity() {
                 update = latest
                 if (latest != null && (!updateToastShown || force)) {
                     updateToastShown = true
-                    Toast.makeText(this, "Launcher update ${latest.name} is ready: open the menu to install", Toast.LENGTH_LONG).show()
+                    Bubble.show(this, "Launcher update ${latest.name} is ready: open the menu to install")
                 } else if (latest == null && force) {
-                    Toast.makeText(this, "You have the newest launcher (${Updater.currentName(this)})", Toast.LENGTH_SHORT).show()
+                    Bubble.show(this, "You have the newest launcher (${Updater.currentName(this)})")
                 }
             }
         }
     }
 
     private fun installUpdate() {
-        Toast.makeText(this, "Downloading the update...", Toast.LENGTH_SHORT).show()
+        Bubble.show(this, "Downloading the update...")
         io.execute {
             val ok = Updater.install(this)
             if (!ok) runOnUiThread {
-                Toast.makeText(this, "Couldn't download the update, try again later", Toast.LENGTH_LONG).show()
+                Bubble.show(this, "Couldn't download the update, try again later")
             }
         }
     }
@@ -390,7 +390,7 @@ class MainActivity : Activity() {
     // ======================= Menu (side panel) =======================
 
     private val sheet by lazy { MenuSheet(this) }
-    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+    private fun toast(t: String) = Bubble.show(this, t)
     private fun I(t: String) = MenuSheet.Item.Info(t)
 
     /** Hold OK on the settings button (or select the profile picture) for launcher options. */
@@ -532,7 +532,7 @@ class MainActivity : Activity() {
         adapter.apps.map { app ->
             MenuSheet.Item.Action(app.label) {
                 HomeButtonService.startLearning(this, app.key)
-                Toast.makeText(this, "Now press the button that should open ${app.label}", Toast.LENGTH_LONG).show()
+                Bubble.show(this, "Now press the button that should open ${app.label}")
             }
         }
     }
