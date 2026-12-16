@@ -174,14 +174,29 @@ class HomeButtonService : AccessibilityService() {
             }
             return true
         }
-        // Blue button: toggle the picture between 16:9 and Zoom 2.
-        if (code == KeyEvent.KEYCODE_PROG_BLUE && blueAspectOn(this)) {
-            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
-                Thread {
-                    val msg = AspectSwitcher.toggle(applicationContext)
-                    handler.post { toast(msg) }
-                }.start()
+        // Learning a button / showing a button's code: checked first so colour buttons count too.
+        val p0 = prefs(this)
+        val learning0 = p0.getString(LEARN_TARGET, null)
+        if (learning0 != null && System.currentTimeMillis() < p0.getLong(LEARN_UNTIL, 0L) &&
+            code !in NAV_KEYS
+        ) {
+            val id0 = if (code == KeyEvent.KEYCODE_UNKNOWN) "scan${event.scanCode}" else code.toString()
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (learning0 == SHOW_CODE) {
+                    p0.edit().remove(LEARN_TARGET).apply()
+                    toast("That button is code $code (scan ${event.scanCode})")
+                } else {
+                    p0.edit().putString("$MAP_PREFIX$id0", learning0).remove(LEARN_TARGET).apply()
+                    Log.i(TAG, "button $id0 now does $learning0")
+                    toast("Done: that button now " + if (learning0 == ASPECT) "switches 16:9 / Zoom 2" else "opens ${labelOf(learning0)}")
+                }
             }
+            return true
+        }
+        // Blue button (or any button set up for it): toggle the picture between 16:9 and Zoom 2.
+        val mapped0 = p0.getString("$MAP_PREFIX$code", null)
+        if ((code == KeyEvent.KEYCODE_PROG_BLUE && blueAspectOn(this)) || mapped0 == ASPECT) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) toggleAspect()
             return true
         }
         if (code in NORMAL_KEYS) return false
@@ -212,6 +227,10 @@ class HomeButtonService : AccessibilityService() {
         // A button you've set up opens its app; Disney+, Stan and TCL Channel do nothing otherwise.
         val target = p.getString("$MAP_PREFIX$id", null)
             ?: return if (id in SILENT_BUTTONS) true else false
+        if (target == ASPECT) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) toggleAspect()
+            return true
+        }
         if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
             val pm = packageManager
             val intent = pm.getLeanbackLaunchIntentForPackage(target) ?: pm.getLaunchIntentForPackage(target)
@@ -219,6 +238,13 @@ class HomeButtonService : AccessibilityService() {
             if (intent != null) start(intent) else toast("${labelOf(target)} isn't installed")
         }
         return true
+    }
+
+    private fun toggleAspect() {
+        Thread {
+            val msg = AspectSwitcher.toggle(applicationContext)
+            handler.post { toast(msg) }
+        }.start()
     }
 
     override fun onInterrupt() {}
@@ -291,6 +317,13 @@ class HomeButtonService : AccessibilityService() {
         )
 
         private const val LEARN_TARGET = "learn_target"
+        const val ASPECT = "@aspect"
+        const val SHOW_CODE = "@showcode"
+        private val NAV_KEYS = setOf(
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME,
+        )
         private const val LEARN_UNTIL = "learn_until"
         private const val MAP_PREFIX = "button_"
 
@@ -386,7 +419,7 @@ class HomeButtonService : AccessibilityService() {
         }
 
         /** The next app button pressed within 20 seconds will open [pkg]. */
-        fun startLearning(c: Context, pkg: String) {
+        fun startLearning(c: Context, pkg: String) { // pkg may also be ASPECT or SHOW_CODE
             prefs(c).edit()
                 .putString(LEARN_TARGET, pkg)
                 .putLong(LEARN_UNTIL, System.currentTimeMillis() + 20_000)
@@ -415,7 +448,7 @@ class HomeButtonService : AccessibilityService() {
                 if (!k.startsWith(MAP_PREFIX) || v !is String) continue
                 val id = k.removePrefix(MAP_PREFIX)
                 val name = BUTTON_NAMES[id] ?: "Button $id"
-                out.add("$name button → ${label(v)}")
+                out.add("$name button → " + if (v == ASPECT) "16:9 / Zoom 2" else label(v))
             }
             return out
         }

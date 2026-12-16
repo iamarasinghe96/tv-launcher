@@ -545,6 +545,9 @@ class MainActivity : Activity() {
         val full = HomeButtonService.keyHelperOn(this)
         val items = lines + listOf(
             "+ Set up a button",
+            "+ Set a button to switch 16:9 / Zoom 2",
+            "Show a button's code",
+            "Switch 16:9 / Zoom 2 now (test)",
             "Reset buttons to normal",
             if (full) "Button helper: FULL (switch to Light)" else "Button helper: LIGHT (switch to Full)",
         )
@@ -553,7 +556,19 @@ class MainActivity : Activity() {
             .setItems(items.toTypedArray()) { _, which ->
                 when (which - lines.size) {
                     0 -> pickAppForButton()
-                    1 -> AlertDialog.Builder(this)
+                    1 -> {
+                        HomeButtonService.startLearning(this, HomeButtonService.ASPECT)
+                        Toast.makeText(this, "Now press the button you want (within 20 seconds)", Toast.LENGTH_LONG).show()
+                    }
+                    2 -> {
+                        HomeButtonService.startLearning(this, HomeButtonService.SHOW_CODE)
+                        Toast.makeText(this, "Now press any button (within 20 seconds)", Toast.LENGTH_LONG).show()
+                    }
+                    3 -> Thread {
+                        val msg = AspectSwitcher.toggle(applicationContext)
+                        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                    }.start()
+                    4 -> AlertDialog.Builder(this)
                         .setTitle("Reset remote buttons?")
                         .setMessage("Buttons you set up go back to what they did before. YouTube still opens SmartTube.")
                         .setPositiveButton("Reset") { _, _ ->
@@ -562,7 +577,7 @@ class MainActivity : Activity() {
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()
-                    2 -> AlertDialog.Builder(this)
+                    5 -> AlertDialog.Builder(this)
                         .setTitle(if (full) "Switch to Light?" else "Switch to Full?")
                         .setMessage(
                             if (full) "Light: holding power (restart / turn off) and volume work normally again. " +
