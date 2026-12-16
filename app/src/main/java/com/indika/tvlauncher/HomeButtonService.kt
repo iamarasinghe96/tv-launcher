@@ -217,6 +217,16 @@ class HomeButtonService : AccessibilityService() {
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) showKeyboard()
             return true
         }
+        // Yellow button: Internal Speaker <-> Bluetooth + Internal (unless set up for something else).
+        if (code == KeyEvent.KEYCODE_PROG_YELLOW && mapped0 == null && yellowSoundOn(this)) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
+                Thread {
+                    val msg = SoundSwitcher.toggle(applicationContext)
+                    handler.post { toast(msg) }
+                }.start()
+            }
+            return true
+        }
         // Colour buttons etc. pass through unless you've set them up for something.
         if (code in NORMAL_KEYS && mapped0 == null) return false
         // The remote's YouTube button (4065 on this TCL): straight to SmartTube, no YouTube flash.
@@ -350,6 +360,8 @@ class HomeButtonService : AccessibilityService() {
         private const val TCL_YOUTUBE_KEY = 4065
         private const val HOLD_MS = 700L
 
+        fun yellowSoundOn(c: Context) = prefs(c).getBoolean("yellow_sound", true)
+        fun setYellowSound(c: Context, on: Boolean) = prefs(c).edit().putBoolean("yellow_sound", on).apply()
         fun redGuestOn(c: Context) = prefs(c).getBoolean("red_guest", true)
         fun setRedGuest(c: Context, on: Boolean) = prefs(c).edit().putBoolean("red_guest", on).apply()
         fun blueAspectOn(c: Context) = prefs(c).getBoolean("blue_aspect", true)

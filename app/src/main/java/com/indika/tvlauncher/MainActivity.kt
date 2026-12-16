@@ -463,6 +463,7 @@ class MainActivity : Activity() {
                     listOfNotNull(
                         if (HomeButtonService.blueAspectOn(this)) I("Blue button → 16:9 / Zoom 2") else null,
                         if (HomeButtonService.redGuestOn(this)) I("Red button → Guest mode") else null,
+                        if (HomeButtonService.yellowSoundOn(this)) I("Yellow button → Internal / Bluetooth + Internal") else null,
                     )
             }
         }
@@ -474,6 +475,12 @@ class MainActivity : Activity() {
         }
         list += MenuSheet.Item.Toggle("Blue button = 16:9 / Zoom 2", null, HomeButtonService.blueAspectOn(this)) {
             HomeButtonService.setBlueAspect(this, !HomeButtonService.blueAspectOn(this))
+        }
+        list += MenuSheet.Item.Toggle("Yellow button = Speakers", "Internal ⇄ Bluetooth + Internal", HomeButtonService.yellowSoundOn(this)) {
+            HomeButtonService.setYellowSound(this, !HomeButtonService.yellowSoundOn(this))
+        }
+        list += MenuSheet.Item.Action("Switch speakers now", close = false) {
+            toast(SoundSwitcher.toggle(applicationContext))
         }
         list += MenuSheet.Item.Toggle("Red button = Guest mode", null, HomeButtonService.redGuestOn(this)) {
             HomeButtonService.setRedGuest(this, !HomeButtonService.redGuestOn(this))
