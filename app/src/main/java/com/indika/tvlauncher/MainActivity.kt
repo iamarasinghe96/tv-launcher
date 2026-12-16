@@ -431,6 +431,9 @@ class MainActivity : Activity() {
         listOf(
             MenuSheet.Item.Toggle("Show hidden apps", null, showHidden) { showHidden = !showHidden; reloadApps() },
             MenuSheet.Item.Nav("Block browser pop-ups", "Apps that can't throw you into the browser") { popupPage() },
+            MenuSheet.Item.Toggle("Cover Prime Video ads", "Mutes and shows a photo with the ad countdown", PrimeAdGuard.coverOn(this)) {
+                PrimeAdGuard.setCover(this, !PrimeAdGuard.coverOn(this))
+            },
         )
     }
 
@@ -541,6 +544,18 @@ class MainActivity : Activity() {
         listOf(
             MenuSheet.Item.Action("Show the vision board") { showVisionBoard() },
             MenuSheet.Item.Action("Preview festival decorations") { previewDecorations() },
+            MenuSheet.Item.Toggle("Prime ad learner", "Notes what Prime shows, to spot ads better", PrimeAdGuard.learnerOn(this)) {
+                PrimeAdGuard.setLearner(this, !PrimeAdGuard.learnerOn(this))
+            },
+            MenuSheet.Item.Nav("What the learner saw") {
+                MenuSheet.Page("Prime learner") { PrimeAdGuard.learnerSummary(applicationContext).map { I(it) } }
+            },
+            MenuSheet.Item.Action("Continue watching test (read-only)", "What the TV's Watch Next list shows us", close = false) {
+                Thread {
+                    val lines = try { WatchNextProbe.run(applicationContext) } catch (t: Throwable) { listOf("Test crashed: $t") }
+                    runOnUiThread { sheet.push(MenuSheet.Page("Watch Next test") { lines.map { I(it) } }) }
+                }.start()
+            },
             MenuSheet.Item.Action("Sound output test (read-only)", "Finds the speaker setting for the yellow button", close = false) {
                 toast("Testing...")
                 Thread {

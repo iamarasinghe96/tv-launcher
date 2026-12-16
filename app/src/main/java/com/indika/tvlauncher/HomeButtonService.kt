@@ -30,6 +30,7 @@ class HomeButtonService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastHome = 0L
+    private val primeGuard by lazy { PrimeAdGuard(this) }
     private var lastTube = 0L
 
     private val watcher = object : Runnable {
@@ -71,6 +72,7 @@ class HomeButtonService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(watcher)
+        primeGuard.stop()
         super.onDestroy()
     }
 
@@ -102,6 +104,7 @@ class HomeButtonService : AccessibilityService() {
 
     private fun react(pkg: String?) {
         if (pkg == null) return
+        primeGuard.onFront(pkg)
         when (pkg) {
             GOOGLE_HOME -> if (isGoogleHomeScreen()) openLauncher(force = false)
             YOUTUBE -> openSmartTube()
