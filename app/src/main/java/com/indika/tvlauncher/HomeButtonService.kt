@@ -201,6 +201,13 @@ class HomeButtonService : AccessibilityService() {
             }
             return true
         }
+        // (i) button during a Prime Video ad: pause the show when the ad is over (press again to cancel).
+        if (code == KeyEvent.KEYCODE_INFO && primeGuard.isInAd) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {
+                toast(if (primeGuard.togglePauseAfter()) "Will pause after the ad" else "Will keep playing after the ad")
+            }
+            return true
+        }
         // Red button: guest mode on / off.
         if (code == KeyEvent.KEYCODE_PROG_RED && redGuestOn(this)) {
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) {

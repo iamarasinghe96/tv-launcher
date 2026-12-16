@@ -103,6 +103,8 @@ object Bubble {
         val s = t.lowercase()
         return when {
             "fail" in s || "couldn't" in s || "could not" in s || "isn't" in s || "no text box" in s || "not found" in s -> "⚠️" to "#5C3B12"
+            "pause" in s -> "⏸️" to "#1F4E79"
+            "keep playing" in s -> "▶️" to "#2E5A3A"
             "guest mode on" in s -> "🛎️" to "#5A3E85"
             "guest mode off" in s -> "🏡" to "#2E5A3A"
             "zoom 2" in s && "switch" !in s -> "🔍" to "#1F4E79"

@@ -64,7 +64,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             if (learnerOn(service)) note("App in front: $pkg")
         }
         if (isPrime(pkg)) {
-            if (!running) { running = true; handler.post(tick); preloadPhoto(); warmUp() }
+            if (!running) { running = true; handler.post(tick); preloadBoard(); warmUp() }
         } else if (pkg != null && running && !isOverlayPkg(pkg)) {
             stop()
         }
@@ -314,12 +314,8 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             weMuted = true
         }
         showCover()
-        updateCount()
-        handler.removeCallbacks(ticker)
-        handler.post(ticker)
         Log.i(TAG, "ad started")
         if (learnerOn(service)) note("COVER ON")
-        preloadPhoto()
     }
 
     private fun endAd() {
@@ -339,6 +335,13 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         }
         overlay = null
         countText = null
+        board?.stop(); board = null; chip = null
+        if (pauseAfter) {
+            pauseAfter = false
+            // The cover comes off at Prime's 0:01, so wait for the show itself to start, then pause.
+            handler.postDelayed({ pauseShow() }, 1_300)
+        }
+        if (running) preloadBoard() // fresh pictures for the next break
         Log.i(TAG, "ad over")
         if (learnerOn(service)) note("COVER OFF" + (if (endLo != 0L) " (timer read)" else ""))
     }
@@ -373,44 +376,28 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             setBackgroundColor(Color.BLACK)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
-        (nextPhoto ?: randomPhoto()).also { nextPhoto = null }?.let { bmp ->
-            root.addView(ImageView(service).apply {
-                setImageBitmap(bmp)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                alpha = 0.55f
-            }, FrameLayout.LayoutParams(-1, -1))
+        // Your vision board: close up on one picture, then it zooms out to the whole board.
+        val pool = boardPool.ifEmpty { boardFiles() }
+        if (pool.isNotEmpty()) {
+            val vb = VisionBoardView(service, pool, boardReady)
+            board = vb
+            root.addView(vb, FrameLayout.LayoutParams(-1, -1))
+            root.post { vb.play(root.width, root.height) }
         }
-        root.addView(View(service).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#55000000"), Color.parseColor("#CC000000")))
-        }, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(service).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        col.addView(TextView(service).apply {
-            text = "Ad break"
+        chip = TextView(service).apply {
+            text = chipText()
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f)
-            typeface = service.resources.getFont(R.font.pacifico)
-            gravity = Gravity.CENTER
-        })
-        countText = TextView(service).apply {
-            text = "0:00"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 110f)
-            gravity = Gravity.CENTER
-            letterSpacing = 0.02f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(dp(16f), dp(7f), dp(16f), dp(7f))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#B3000000"))
+                cornerRadius = dp(20f).toFloat()
+            }
+            elevation = dp(12f).toFloat()
         }
-        col.addView(countText)
-        col.addView(TextView(service).apply {
-            text = "🔇  Sound is off until the ad is over · Prime's timer is top right"
-            setTextColor(Color.parseColor("#DDE3E8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8f), 0, 0)
+        root.addView(chip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(18f)
         })
-        root.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -434,6 +421,51 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             val b = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888)
             readCorner(b) { b.recycle() }
         } catch (_: Throwable) { }
+    }
+
+    private var board: VisionBoardView? = null
+    private var chip: TextView? = null
+    private var boardPool: List<File> = emptyList()
+    @Volatile private var boardReady: Map<String, android.graphics.Bitmap> = emptyMap()
+
+    /** Vision board pictures, or the family photos if the board folder is empty. */
+    private fun boardFiles(): List<File> {
+        val vb = VisionBoardActivity.files(service)
+        if (vb.isNotEmpty()) return vb.shuffled()
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), PhotoRotator.FOLDER)
+        return dir.listFiles()?.filter { it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") && !it.name.startsWith("profile") }
+            ?.shuffled().orEmpty()
+    }
+
+    /** Picks the board's pictures and decodes them while Prime plays, so the cover appears instantly. */
+    private fun preloadBoard() {
+        Thread {
+            val pool = boardFiles().take(VisionBoardView.MAX_TILES + 4)
+            val ready = HashMap<String, android.graphics.Bitmap>()
+            for (f in pool) VisionBoardView.decode(f, 640, 420)?.let { ready[f.path] = it }
+            handler.post { boardPool = pool; boardReady = ready }
+        }.start()
+    }
+
+    /** Set by the (i) button during an ad: pause the show once the ad is over. */
+    var pauseAfter = false
+        private set
+    val isInAd get() = inAd
+
+    fun togglePauseAfter(): Boolean {
+        pauseAfter = !pauseAfter
+        chip?.text = chipText()
+        return pauseAfter
+    }
+
+    private fun chipText() = if (pauseAfter) "🔇 Ad break · ⏸ will pause after the ad" else "🔇 Ad break · press ⓘ to pause after the ad"
+
+    private fun pauseShow() {
+        val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val t = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
+        Bubble.show(service, "Paused after the ad")
     }
 
     @Volatile private var nextPhoto: android.graphics.Bitmap? = null
