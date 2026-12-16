@@ -188,7 +188,11 @@ class HomeButtonService : AccessibilityService() {
                 } else {
                     p0.edit().putString("$MAP_PREFIX$id0", learning0).remove(LEARN_TARGET).apply()
                     Log.i(TAG, "button $id0 now does $learning0")
-                    toast("Done: that button now " + if (learning0 == ASPECT) "switches 16:9 / Zoom 2" else "opens ${labelOf(learning0)}")
+                    toast("Done: that button now " + when (learning0) {
+                        ASPECT -> "switches 16:9 / Zoom 2"
+                        KEYBOARD -> "shows the keyboard"
+                        else -> "opens ${labelOf(learning0)}"
+                    })
                 }
             }
             return true
@@ -203,12 +207,18 @@ class HomeButtonService : AccessibilityService() {
             return true
         }
         // Blue button (or any button set up for it): toggle the picture between 16:9 and Zoom 2.
-        val mapped0 = p0.getString("$MAP_PREFIX$code", null)
+        val id0 = if (code == KeyEvent.KEYCODE_UNKNOWN) "scan${event.scanCode}" else code.toString()
+        val mapped0 = p0.getString("$MAP_PREFIX$id0", null)
         if ((code == KeyEvent.KEYCODE_PROG_BLUE && blueAspectOn(this)) || mapped0 == ASPECT) {
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) toggleAspect()
             return true
         }
-        if (code in NORMAL_KEYS) return false
+        if (mapped0 == KEYBOARD) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) showKeyboard()
+            return true
+        }
+        // Colour buttons etc. pass through unless you've set them up for something.
+        if (code in NORMAL_KEYS && mapped0 == null) return false
         // The remote's YouTube button (4065 on this TCL): straight to SmartTube, no YouTube flash.
         if (code == TCL_YOUTUBE_KEY && smartTubeEnabled(this)) {
             val tube = smartTubeIntent(this)
@@ -236,6 +246,10 @@ class HomeButtonService : AccessibilityService() {
         // A button you've set up opens its app; Disney+, Stan and TCL Channel do nothing otherwise.
         val target = p.getString("$MAP_PREFIX$id", null)
             ?: return if (id in SILENT_BUTTONS) true else false
+        if (target == KEYBOARD) {
+            if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) showKeyboard()
+            return true
+        }
         if (target == ASPECT) {
             if (event.action == KeyEvent.ACTION_UP && event.repeatCount == 0) toggleAspect()
             return true
@@ -247,6 +261,37 @@ class HomeButtonService : AccessibilityService() {
             if (intent != null) start(intent) else toast("${labelOf(target)} isn't installed")
         }
         return true
+    }
+
+    /**
+     * Brings up the TV's own on-screen keyboard, even after typing from the phone kept it hidden:
+     * tells Android to show it regardless of other keyboards, then taps the text box in focus.
+     */
+    private fun showKeyboard() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                softKeyboardController.setShowMode(AccessibilityService.SHOW_MODE_IGNORE_HARD_KEYBOARD)
+            }
+        } catch (t: Throwable) { Log.w(TAG, "keyboard mode", t) }
+        val root = rootInActiveWindow
+        val focused = root?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+        val box = focused?.takeIf { it.isEditable } ?: root?.let { findEditable(it, 0) }
+        if (box == null) {
+            toast("No text box on screen")
+            return
+        }
+        box.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS)
+        box.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun findEditable(n: android.view.accessibility.AccessibilityNodeInfo, depth: Int): android.view.accessibility.AccessibilityNodeInfo? {
+        if (n.isEditable && n.isVisibleToUser) return n
+        if (depth > 25) return null
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            findEditable(c, depth + 1)?.let { return it }
+        }
+        return null
     }
 
     private fun toggleAspect() {
@@ -329,6 +374,7 @@ class HomeButtonService : AccessibilityService() {
 
         private const val LEARN_TARGET = "learn_target"
         const val ASPECT = "@aspect"
+        const val KEYBOARD = "@keyboard"
         const val SHOW_CODE = "@showcode"
         private val NAV_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
@@ -459,7 +505,11 @@ class HomeButtonService : AccessibilityService() {
                 if (!k.startsWith(MAP_PREFIX) || v !is String) continue
                 val id = k.removePrefix(MAP_PREFIX)
                 val name = BUTTON_NAMES[id] ?: "Button $id"
-                out.add("$name button → " + if (v == ASPECT) "16:9 / Zoom 2" else label(v))
+                out.add("$name button → " + when (v) {
+                    ASPECT -> "16:9 / Zoom 2"
+                    KEYBOARD -> "Show keyboard"
+                    else -> label(v)
+                })
             }
             return out
         }

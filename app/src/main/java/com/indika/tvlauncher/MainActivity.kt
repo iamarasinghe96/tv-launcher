@@ -483,6 +483,10 @@ class MainActivity : Activity() {
             HomeButtonService.startLearning(this, HomeButtonService.ASPECT)
             toast("Now press the button you want")
         }
+        list += MenuSheet.Item.Action("Set a button to show the keyboard", "For when typing from the phone hid it") {
+            HomeButtonService.startLearning(this, HomeButtonService.KEYBOARD)
+            toast("Now press the button you want (e.g. green or yellow)")
+        }
         list += MenuSheet.Item.Action("Show a button's code", "Then press any button") {
             HomeButtonService.startLearning(this, HomeButtonService.SHOW_CODE)
             toast("Now press any button")
