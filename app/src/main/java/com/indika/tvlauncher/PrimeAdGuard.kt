@@ -159,8 +159,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         if (!coverOn(service)) { if (inAd) endAd(); return }
 
         val marker = texts.firstOrNull { isAdMarker(it) }
-        badgeHits = if (stats?.badge == true) badgeHits + 1 else 0
-        val adNow = marker != null || badgeHits >= 2 || (inAd && badgeHits >= 1)
+        // Once our cover is up, the screenshot shows our photo (not black), so only the corner
+        // window onto Prime's pill is checked: the yellow "Ad" still shows there.
+        val seen = stats != null && stats.error == null &&
+            (stats.badge || (inAd && stats.yellow in 40..2500))
+        badgeHits = if (seen) badgeHits + 1 else 0
+        val adNow = marker != null || badgeHits >= 1
         if (adNow) {
             missed = 0
             // "Ad 1:32" in one piece, or "Ad" with the time as a separate label next to it.
@@ -172,7 +176,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             updateCount(left)
         } else if (inAd) {
             missed++
-            if (missed >= 2 || SystemClock.uptimeMillis() - adStart > MAX_AD_MS) endAd()
+            if (missed >= 3 || SystemClock.uptimeMillis() - adStart > MAX_AD_MS) endAd()
             else updateCount(null)
         }
     }
