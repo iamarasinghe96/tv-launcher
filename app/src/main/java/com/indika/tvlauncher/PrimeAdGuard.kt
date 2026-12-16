@@ -121,7 +121,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     class Stats(val yellow: Int = 0, val blue: Int = 0, val blackPct: Int = 0, val error: String? = null) {
         // Prime's video is blacked out in the TV's screenshots, so the pill shows as yellow "Ad"
         // on black (seen: yellow≈195, screen 99% black). With a visible picture, the blue pill counts.
-        val badge get() = error == null && yellow in 60..2500 && (blackPct >= 85 || blue >= 300)
+        val badge get() = error == null && yellow in 60..2500 && blackPct >= 85
         override fun toString() = error ?: "badge yellow=$yellow blue=$blue, screen black=$blackPct%"
     }
 

@@ -158,6 +158,7 @@ class HomeButtonService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_HOME) {
+            primeGuard.stop() // Home always clears the ad cover straight away
             if (event.action == KeyEvent.ACTION_UP) openLauncher(force = true)
             return true
         }
