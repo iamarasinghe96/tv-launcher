@@ -89,13 +89,15 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         val root = try { service.rootInActiveWindow } catch (_: Throwable) { null }
         val pkg = root?.packageName?.toString()
         if (pkg != null && !isPrime(pkg)) {
-            if (!isOverlayPkg(pkg)) { stop(); return }
+            // Our launcher (or any other app) in front means Prime was left: never cover then.
+            if (!isOverlayPkg(pkg) || pkg == service.packageName) { stop(); return }
+            decide(emptyList(), 0, null, primeInFront = false); return
         }
         if (!loggedStart && learnerOn(service)) { loggedStart = true; note("Prime Video opened (window: ${pkg ?: "none"})") }
         val texts = ArrayList<String>()
         var nodes = 0
         if (root != null) nodes = collect(root, texts, 0)
-        if (shotBusy || android.os.Build.VERSION.SDK_INT < 30) { decide(texts, nodes, null); return }
+        if (shotBusy || android.os.Build.VERSION.SDK_INT < 30) { decide(texts, nodes, null, pkg == null || isPrime(pkg)); return }
         shotBusy = true
         try {
             service.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, service.mainExecutor,
@@ -103,21 +105,23 @@ class PrimeAdGuard(private val service: AccessibilityService) {
                     override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
                         shotBusy = false
                         val stats = try { badgeStats(r) } catch (t: Throwable) { Stats(error = t.javaClass.simpleName) }
-                        decide(texts, nodes, stats)
+                        decide(texts, nodes, stats, pkg == null || isPrime(pkg))
                     }
                     override fun onFailure(code: Int) {
                         shotBusy = false
-                        decide(texts, nodes, Stats(error = "screenshot refused ($code)"))
+                        decide(texts, nodes, Stats(error = "screenshot refused ($code)"), pkg == null || isPrime(pkg))
                     }
                 })
         } catch (t: Throwable) {
             shotBusy = false
-            decide(texts, nodes, Stats(error = t.javaClass.simpleName))
+            decide(texts, nodes, Stats(error = t.javaClass.simpleName), pkg == null || isPrime(pkg))
         }
     }
 
     class Stats(val yellow: Int = 0, val blue: Int = 0, val blackPct: Int = 0, val error: String? = null) {
-        val badge get() = error == null && yellow in 25..4000 && blue >= 300
+        // Prime's video is blacked out in the TV's screenshots, so the pill shows as yellow "Ad"
+        // on black (seen: yellow≈195, screen 99% black). With a visible picture, the blue pill counts.
+        val badge get() = error == null && yellow in 60..2500 && (blackPct >= 85 || blue >= 300)
         override fun toString() = error ?: "badge yellow=$yellow blue=$blue, screen black=$blackPct%"
     }
 
@@ -147,8 +151,9 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         return Stats((yellow / scale).toInt(), (blue / scale).toInt(), if (n == 0) 0 else black * 100 / n)
     }
 
-    private fun decide(texts: List<String>, nodes: Int, stats: Stats?) {
+    private fun decide(texts: List<String>, nodes: Int, stats: Stats?, primeInFront: Boolean) {
         if (!running) return
+        if (!primeInFront) { badgeHits = 0; if (inAd) endAd(); return }
         if (stats != null) lastStats = stats.toString()
         if (learnerOn(service)) learn(texts, nodes, stats)
         if (!coverOn(service)) { if (inAd) endAd(); return }
@@ -253,7 +258,20 @@ class PrimeAdGuard(private val service: AccessibilityService) {
 
     private fun showCover() {
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val root = FrameLayout(service).apply { setBackgroundColor(Color.BLACK) }
+        val root = object : FrameLayout(service) {
+            private val clear = android.graphics.Paint().apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            }
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                super.dispatchDraw(canvas)
+                // Window onto Prime's "Ad 0:14" pill, top right.
+                canvas.drawRoundRect(width * 0.72f, height * 0.02f, width * 0.98f, height * 0.18f,
+                    dp(24f).toFloat(), dp(24f).toFloat(), clear)
+            }
+        }.apply {
+            setBackgroundColor(Color.BLACK)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
         randomPhoto()?.let { bmp ->
             root.addView(ImageView(service).apply {
                 setImageBitmap(bmp)
@@ -285,7 +303,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         }
         col.addView(countText)
         col.addView(TextView(service).apply {
-            text = "🔇  Sound is off until the ad is over"
+            text = "🔇  Sound is off until the ad is over · Prime's timer is top right"
             setTextColor(Color.parseColor("#DDE3E8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             gravity = Gravity.CENTER
@@ -297,7 +315,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_FULLSCREEN,
-            PixelFormat.OPAQUE,
+            PixelFormat.TRANSLUCENT,
         )
         try {
             wm.addView(root, lp)
