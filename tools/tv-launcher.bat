@@ -141,6 +141,8 @@ goto finish_fail
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.READ_MEDIA_IMAGES >>"%LOG%" 2>&1
 rem Lets the launcher switch its Home-button helper back on by itself after a crash or update.
 "%ADB%" -s %DEV% shell pm grant %PKG% android.permission.WRITE_SECURE_SETTINGS >>"%LOG%" 2>&1
+rem Lets the launcher pause Prime and step back exactly 3 s after an ad (playback-control access).
+"%ADB%" -s %DEV% shell cmd notification allow_listener %PKG%/com.indika.tvlauncher.MediaListener >>"%LOG%" 2>&1
 rem Lets the launcher install its own updates from the TV (it still asks "Install?" each time).
 "%ADB%" -s %DEV% shell appops set %PKG% REQUEST_INSTALL_PACKAGES allow >>"%LOG%" 2>&1
 

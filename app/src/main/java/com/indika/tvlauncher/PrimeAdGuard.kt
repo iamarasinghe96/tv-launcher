@@ -467,11 +467,21 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             Bubble.show(service, "Paused after the ad")
             return
         }
+        // Without that access: the same media buttons a Bluetooth remote sends - pause, then rewind
+        // (Prime decides how far back its rewind goes).
+        mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        handler.postDelayed({
+            mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_REWIND)
+            note("PAUSE: paused with the pause button; sent Prime's rewind button (exact 3 s needs a one-time OK from tv-launcher.bat)")
+        }, 400)
+        Bubble.show(service, "Paused after the ad")
+    }
+
+    private fun mediaKey(code: Int) {
         val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val t = SystemClock.uptimeMillis()
-        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
-        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
-        Bubble.show(service, "Paused after the ad")
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, code, 0))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t + 50, android.view.KeyEvent.ACTION_UP, code, 0))
     }
 
     @Volatile private var nextPhoto: android.graphics.Bitmap? = null
