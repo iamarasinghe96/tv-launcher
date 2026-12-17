@@ -64,7 +64,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             if (learnerOn(service)) note("App in front: $pkg")
         }
         if (isPrime(pkg)) {
-            if (!running) { running = true; handler.post(tick); preloadBoard(); warmUp() }
+            if (!running) { running = true; handler.post(tick); preloadBoard(); warmUp(); clearLearner(service) }
         } else if (pkg != null && running && !isOverlayPkg(pkg)) {
             stop()
         }
@@ -521,17 +521,8 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         note((if (flagAd) "AD " else "") + snap)
     }
 
-    private fun note(line: String) {
-        try {
-            val f = learnerFile(service)
-            val stamp = SimpleDateFormat("dd MMM HH:mm:ss", Locale.US).format(Date())
-            f.appendText("$stamp $line\n")
-            if (f.length() > 400_000) {
-                val keep = f.readLines().takeLast(800)
-                f.writeText(keep.joinToString("\n", postfix = "\n"))
-            }
-        } catch (_: Throwable) { }
-    }
+    /** The ad-break log is no longer kept; this only clears the old file away. */
+    private fun note(@Suppress("UNUSED_PARAMETER") line: String) {}
 
     companion object {
         private const val TAG = "PrimeAdGuard"
@@ -549,7 +540,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         private fun prefs(c: Context) = c.getSharedPreferences("options", Context.MODE_MULTI_PROCESS)
         fun coverOn(c: Context) = prefs(c).getBoolean("prime_cover", true)
         fun setCover(c: Context, on: Boolean) = prefs(c).edit().putBoolean("prime_cover", on).apply()
-        fun learnerOn(c: Context) = prefs(c).getBoolean("prime_learner", true)
+        fun learnerOn(@Suppress("UNUSED_PARAMETER") c: Context) = false
         fun setLearner(c: Context, on: Boolean) = prefs(c).edit().putBoolean("prime_learner", on).apply()
         fun learnerFile(c: Context) = File(c.getExternalFilesDir(null), "prime-learner.txt")
 

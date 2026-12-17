@@ -544,18 +544,6 @@ class MainActivity : Activity() {
         listOf(
             MenuSheet.Item.Action("Show the vision board") { showVisionBoard() },
             MenuSheet.Item.Action("Preview festival decorations") { previewDecorations() },
-            MenuSheet.Item.Toggle("Prime ad learner", "Notes what Prime shows, to spot ads better", PrimeAdGuard.learnerOn(this)) {
-                PrimeAdGuard.setLearner(this, !PrimeAdGuard.learnerOn(this))
-            },
-            MenuSheet.Item.Nav("Prime ad breaks", "The last few ads that were covered") {
-                MenuSheet.Page("Prime ad breaks") {
-                    PrimeAdGuard.learnerSummary(applicationContext).map { I(it) } + listOf(
-                        MenuSheet.Item.Action("Clear the list", close = false) {
-                            PrimeAdGuard.clearLearner(applicationContext); toast("Cleared")
-                        },
-                    )
-                }
-            },
             MenuSheet.Item.Action("Continue watching test (read-only)", "What the TV's Watch Next list shows us", close = false) {
                 Thread {
                     val lines = try { WatchNextProbe.run(applicationContext) } catch (t: Throwable) { listOf("Test crashed: $t") }
