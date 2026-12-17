@@ -461,10 +461,10 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     private fun chipText() = if (pauseAfter) "🔇 Ad break · ⏸ will pause after the ad" else "🔇 Ad break · press ⓘ to pause after the ad"
 
     private fun pauseShow() {
-        // Best: Prime's own playback controls - pause, then 5 seconds back.
+        // Best: Prime's own playback controls - pause, then 3 seconds back.
         HelperGuard.ensure(service)
-        if (MediaListener.pauseAndRewind(service, PRIME, 5_000)) {
-            Bubble.show(service, "Paused after the ad · back 5 s")
+        if (MediaListener.pauseAndRewind(service, PRIME, 3_000)) {
+            Bubble.show(service, "Paused after the ad · back 3 s")
             return
         }
         val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
