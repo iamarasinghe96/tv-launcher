@@ -463,8 +463,8 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     private fun pauseShow() {
         // Best: Prime's own playback controls - pause, then 3 seconds back.
         HelperGuard.ensure(service)
-        if (MediaListener.pauseAndRewind(service, PRIME, 3_000)) {
-            Bubble.show(service, "Paused after the ad · back 3 s")
+        if (MediaListener.pauseAndRewind(service, PRIME, 3_000) { note(it) }) {
+            Bubble.show(service, "Paused after the ad")
             return
         }
         val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -557,11 +557,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
                     }
                 }
             }
-            if (breaks.isEmpty()) return listOf("No ad breaks covered yet.")
+            val pauses = lines.filter { "PAUSE:" in it }.takeLast(4).reversed().map { "⏸️ " + it.substring(7, 15) + "  " + it.substringAfter("PAUSE: ") }
+            if (breaks.isEmpty()) return listOf("No ad breaks covered yet.") + pauses
             return listOf("Ad breaks covered: ${breaks.size}") + breaks.takeLast(8).reversed().map { b ->
                 "🛡️ ${b.start} → ${b.end ?: "…"}   " +
                     (b.firstRead?.let { "Prime's timer first read $it, read ${b.reads}×" } ?: "timer not read")
-            }
+            } + (if (pauses.isEmpty()) emptyList() else listOf("— pause after the ad (ⓘ) —") + pauses)
         }
 
         fun clearLearner(c: Context) = try { learnerFile(c).delete() } catch (_: Throwable) { false }
