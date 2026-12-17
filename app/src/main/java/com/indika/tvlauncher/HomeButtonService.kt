@@ -64,6 +64,7 @@ class HomeButtonService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        googleScreen = null // just started (e.g. after a restart): Google's home in front counts as home
         applyKeyMode()
         Log.i(TAG, "helper connected")
         handler.removeCallbacks(watcher)
@@ -100,7 +101,14 @@ class HomeButtonService : AccessibilityService() {
         react(pkg)
     }
 
-    private fun isGoogleHomeScreen() = googleScreen.let { it == null || it == GOOGLE_HOME_SCREEN || it.endsWith("HomeActivity") }
+    /** Google's own panels (settings, inputs, notifications, accounts, search) are left alone;
+     *  any other screen of Google's home app (including what it shows while the TV starts) is replaced. */
+    private fun isGoogleHomeScreen(): Boolean {
+        val c = googleScreen ?: return true
+        if (c == GOOGLE_HOME_SCREEN || c.endsWith("HomeActivity")) return true
+        val l = c.lowercase()
+        return GOOGLE_PANELS.none { it in l }
+    }
 
     private fun react(pkg: String?) {
         if (pkg == null) return
@@ -396,6 +404,8 @@ class HomeButtonService : AccessibilityService() {
         )
 
         private const val LEARN_TARGET = "learn_target"
+        private val GOOGLE_PANELS = listOf("setting", "panel", "input", "notification", "account", "profile",
+            "search", "dialog", "picker", "voice", "assistant", "permission")
         const val ASPECT = "@aspect"
         const val KEYBOARD = "@keyboard"
         const val SHOW_CODE = "@showcode"
