@@ -469,11 +469,13 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         }
         // Without that access: the same media buttons a Bluetooth remote sends - pause, then rewind
         // (Prime decides how far back its rewind goes).
-        mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        // Prime ignored rewind once paused, so: rewind while it's still playing, then pause.
+        mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_REWIND)
+        handler.postDelayed({ mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD) }, 250)
         handler.postDelayed({
-            mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_REWIND)
-            note("PAUSE: paused with the pause button; sent Prime's rewind button (exact 3 s needs a one-time OK from tv-launcher.bat)")
-        }, 400)
+            mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+            note("PAUSE: sent rewind + skip-back while playing, then pause")
+        }, 900)
         Bubble.show(service, "Paused after the ad")
     }
 
