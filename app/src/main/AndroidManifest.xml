@@ -103,5 +103,17 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_button_service" />
         </service>
+
+        <!-- Only so Android lets the helper pause Prime and step back after an ad. -->
+        <service
+            android:name=".MediaListener"
+            android:exported="true"
+            android:process=":helper"
+            android:label="@string/a11y_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

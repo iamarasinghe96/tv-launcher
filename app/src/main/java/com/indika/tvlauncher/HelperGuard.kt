@@ -35,6 +35,13 @@ object HelperGuard {
             if (Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
                 Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
             }
+            // The playback-control listener (pause + step back after a Prime ad).
+            val ml = MediaListener.component(c).flattenToString()
+            val nl = Settings.Secure.getString(cr, "enabled_notification_listeners").orEmpty()
+                .split(':').filter { it.isNotBlank() }
+            if (nl.none { it.equals(ml, true) }) {
+                Settings.Secure.putString(cr, "enabled_notification_listeners", (nl + ml).joinToString(":"))
+            }
         } catch (e: Exception) {
             Log.w(TAG, "could not check the helper", e)
         }

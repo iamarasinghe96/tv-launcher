@@ -339,7 +339,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         if (pauseAfter) {
             pauseAfter = false
             // The cover comes off at Prime's 0:01, so wait for the show itself to start, then pause.
-            handler.postDelayed({ pauseShow() }, 1_300)
+            handler.postDelayed({ pauseShow() }, 1_000)
         }
         if (running) preloadBoard() // fresh pictures for the next break
         Log.i(TAG, "ad over")
@@ -461,6 +461,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     private fun chipText() = if (pauseAfter) "🔇 Ad break · ⏸ will pause after the ad" else "🔇 Ad break · press ⓘ to pause after the ad"
 
     private fun pauseShow() {
+        // Best: Prime's own playback controls - pause, then 5 seconds back.
+        HelperGuard.ensure(service)
+        if (MediaListener.pauseAndRewind(service, PRIME, 5_000)) {
+            Bubble.show(service, "Paused after the ad · back 5 s")
+            return
+        }
         val am = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val t = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, 0))
