@@ -3,6 +3,7 @@ package com.indika.tvlauncher
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -39,6 +40,20 @@ class HomeButtonService : AccessibilityService() {
             checkFront()
             handler.postDelayed(this, WATCH_MS)
         }
+    }
+
+    private var volDir = 0
+    private val volRepeat = object : Runnable {
+        override fun run() {
+            if (volDir == 0) return
+            stepVolume()
+            handler.postDelayed(this, 90)
+        }
+    }
+
+    private fun stepVolume() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, volDir, AudioManager.FLAG_SHOW_UI)
     }
 
     private var gearHeld = false
@@ -165,6 +180,21 @@ class HomeButtonService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
+        // Volume: while this helper watches the buttons, Android stops repeating a held key,
+        // so the helper does the repeating itself: one step at once, then faster while held.
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val dir = if (code == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0 && volDir != dir) {
+                    volDir = dir
+                    stepVolume()
+                    handler.removeCallbacks(volRepeat)
+                    handler.postDelayed(volRepeat, 400)
+                }
+                KeyEvent.ACTION_UP -> { volDir = 0; handler.removeCallbacks(volRepeat) }
+            }
+            return true
+        }
         if (code == KeyEvent.KEYCODE_HOME) {
             primeGuard.stop() // Home always clears the ad cover straight away
             if (event.action == KeyEvent.ACTION_UP) openLauncher(force = true)
