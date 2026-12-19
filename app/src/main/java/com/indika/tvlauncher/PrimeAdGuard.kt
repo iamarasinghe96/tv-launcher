@@ -336,6 +336,7 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         overlay = null
         countText = null
         board?.stop(); board = null; chip = null
+        handler.removeCallbacks(swapper); vocab = null; showingWord = false
         if (pauseAfter) {
             pauseAfter = false
             // The cover comes off at Prime's 0:01, so wait for the show itself to start, then pause.
@@ -384,6 +385,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
             root.addView(vb, FrameLayout.LayoutParams(-1, -1))
             root.post { vb.play(root.width, root.height) }
         }
+        // A word card takes turns with the vision board.
+        val vc = VocabCard(service).apply { alpha = 0f; visibility = View.GONE }
+        vocab = vc
+        root.addView(vc, FrameLayout.LayoutParams(-1, -1))
+        handler.removeCallbacks(swapper)
+        handler.postDelayed(swapper, BOARD_MS)
         chip = TextView(service).apply {
             text = chipText()
             setTextColor(Color.WHITE)
@@ -424,6 +431,26 @@ class PrimeAdGuard(private val service: AccessibilityService) {
     }
 
     private var board: VisionBoardView? = null
+    private var vocab: VocabCard? = null
+    private var showingWord = false
+
+    /** Board for BOARD_MS, then a word for WORD_MS, and round again, until the ad ends. */
+    private val swapper = object : Runnable {
+        override fun run() {
+            val vc = vocab ?: return
+            if (!showingWord) {
+                try { vc.show(Vocab.next(service)) } catch (_: Throwable) { return }
+                vc.visibility = View.VISIBLE
+                vc.animate().alpha(1f).setDuration(450).start()
+                showingWord = true
+                handler.postDelayed(this, WORD_MS)
+            } else {
+                vc.animate().alpha(0f).setDuration(450).withEndAction { vc.visibility = View.GONE }.start()
+                showingWord = false
+                handler.postDelayed(this, BOARD_MS)
+            }
+        }
+    }
     private var chip: TextView? = null
     private var boardPool: List<File> = emptyList()
     @Volatile private var boardReady: Map<String, android.graphics.Bitmap> = emptyMap()
@@ -529,10 +556,12 @@ class PrimeAdGuard(private val service: AccessibilityService) {
         const val PRIME = "com.amazon.amazonvideo.livingroom"
         // Where Prime's "Ad 0:14" pill sits, as parts of the screen (measured from your video),
         // with a little margin. The cover's window is cut to exactly this.
-        private const val PILL_L = 0.868f
-        private const val PILL_R = 0.953f
-        private const val PILL_T = 0.061f
-        private const val PILL_B = 0.115f
+        private const val PILL_L = 0.8715f
+        private const val PILL_R = 0.9525f
+        private const val PILL_T = 0.066f
+        private const val PILL_B = 0.1155f
+        private const val BOARD_MS = 6_000L // vision board on screen
+        private const val WORD_MS = 8_000L // then a word card
         private const val END_LEAD_MS = 150L
         private const val MAX_AD_MS = 5 * 60_000L
 
