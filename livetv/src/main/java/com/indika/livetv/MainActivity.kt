@@ -82,6 +82,7 @@ class MainActivity : Activity() {
     private var current = -1 // the channel that's on, or being opened
     private var openedAt = 0L
     private var hardOpened = false // this channel was already retried with a full page load
+    private var queued = false // open the channel as soon as PEO's page is there
     private var show: Show? = null // a past programme from the Rewind panel, instead of the live channel
     private var steppedAt = 0L
     private var warmed = false
@@ -110,7 +111,8 @@ class MainActivity : Activity() {
         login = SavedLogin(this)
         store = ChannelStore(this)
         logos = Logos(this, dp(80), dp(44))
-        helper = assets.open("page.js").bufferedReader().use { it.readText() }
+        // Our page helper, and hls.js, the free player library it plays channels with.
+        helper = listOf("page.js", "hls.min.js").joinToString("\n;\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
         channels = store.load()
         buildScreen()
         openSite(HOME)
@@ -565,18 +567,34 @@ class MainActivity : Activity() {
         openedAt = SystemClock.elapsedRealtime()
         stuckSince = openedAt
         val url = web.url?.let { Uri.parse(it) }
-        if (url != null && isPeo(url)) run("window.__tv ? (window.__tv.open(${JSONObject.quote(c.slug)}), 1) : 0") { if (it != "1") hardOpen(c) }
-        else hardOpen(c)
+        if (url != null && isPeo(url)) run("window.__tv && !window.__tv.stale ? (window.__tv.open(${JSONObject.quote(c.slug)}), 1) : 0") {
+            // Not there yet: it opens as soon as the page that's loading is ready.
+            if (it == "1") queued = false else if (!queued) hardOpen(c)
+        }
+        else openOnFreshPage()
     }
 
+    /** From nothing: PEO's lightest page is enough to play a channel on. */
+    private fun openOnFreshPage() {
+        queued = true
+        openSite("help")
+    }
+
+    /** With PEO's own player, for when ours couldn't. */
     private fun hardOpen(c: Channel) {
         hardOpened = true
+        queued = false
         openSite("watch/live/" + Uri.encode(c.slug))
     }
 
     private fun watchPicture(s: JSONObject, path: String) {
         val c = channels.getOrNull(current) ?: return
         val now = SystemClock.elapsedRealtime()
+        if (queued) {
+            queued = false
+            openNow.run()
+            return
+        }
         val past = show
         val name = past?.title ?: c.name
         val here = if (past != null) path == "/watch/program" && s.optString("show") == past.title else path == "/watch/live/${c.slug}"
@@ -593,7 +611,7 @@ class MainActivity : Activity() {
                 played = true
                 connects = 0
                 if (past == null) showChannel(c)
-            } else if (!warmed && now - openedAt > 3_000) {
+            } else if (!warmed && now - openedAt > 1_500) {
                 // Settled on this channel: get the ones above and below, and its programmes, ready.
                 warmed = true
                 val n = channels.size
@@ -612,7 +630,7 @@ class MainActivity : Activity() {
             // PEO's video server said no, or nothing came: without a VPN, Surfshark is the likely cure.
             here && (refused || waited > 12_000) && canConnect() -> connect()
             waited > 25_000 -> failed("$name isn't playing.", ", or CH for another channel")
-            waited > 3_000 && !played -> cover("Loading $name...")
+            waited > 1_200 && !played -> cover("Loading $name...")
         }
     }
 
@@ -820,7 +838,7 @@ class MainActivity : Activity() {
         val c = channels.getOrNull(current) ?: return
         open(current, now = true) // a show that failed goes back to its live channel
         main.removeCallbacks(openNow)
-        hardOpen(c)
+        openOnFreshPage()
     }
 
     private fun digit(d: Int) {

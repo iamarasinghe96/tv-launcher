@@ -179,8 +179,7 @@
     var router = window.next && window.next.router;
     if (router && router.prefetch) router.prefetch('/help', { kind: 'full' });
     slugs.filter(Boolean).forEach(function (slug) {
-      fetchEarly(slug);
-      if (router && router.prefetch) router.prefetch('/watch/live/' + encodeURIComponent(slug), { kind: 'full' });
+      listEarly(slug).catch(function () {});
     });
   };
 
@@ -251,6 +250,7 @@
     q.set('drmEnabled', String(!!ch.drmEnabled));
     var key = streamKey(ch.cdnUrl || ch.dashUrl || ch.hlsUrl || ch.videoUrl);
     if (key) q.set('drmStreamKey', key);
+    stopDirect();
     // The site keeps a channel playing underneath while you stay on its player pages, so step out
     // of them first. Otherwise the channel and the show both play, and both use a stream.
     var ask = tv.asked = {};
@@ -261,6 +261,7 @@
     if (tv.asked === ask) go('/watch/program?' + q);
   };
   function picture() {
+    if (direct) return direct.video;
     return [].slice.call(document.querySelectorAll('video')).sort(function (a, b) { return b.clientWidth - a.clientWidth; })[0];
   }
   // Back and forward in a past show, and pause.
@@ -277,14 +278,217 @@
     if (tv.held) v.pause(); else v.play().catch(function () {});
   };
 
-  // Opens a channel without reloading the whole site when it can, which is much quicker on a TV.
+  // Opens a channel straight in our own player when it can, which is much quicker on a TV than
+  // PEO's player page. For anything our player isn't sure about, PEO's page opens as before.
   tv.open = function (slug) {
     tv.asked = null;
-    go('/watch/live/' + encodeURIComponent(slug));
+    tv.held = false;
+    var going = playDirect(slug), mine = turn;
+    going.catch(function (e) {
+      console.warn('[tv] direct', e);
+      if (mine === turn) usePeosPlayer(slug);
+    });
   };
+  function usePeosPlayer(slug) {
+    stopDirect();
+    go('/watch/live/' + encodeURIComponent(slug));
+  }
+
+  // ---- Our own player ----
+  // It keeps PEO's rules: it plays only what the account may watch, asks PEO for a place before
+  // the picture starts, reports every 15 seconds like PEO's player, and stops when PEO says there
+  // are too many screens. Channels with copy protection go to PEO's player.
+  var STAT = 'https://stat.peotv.lk';
+  var direct = null, lists = {}, turn = 0;
+
+  function streamOf(d) {
+    var url = d.videoUrl || d.cdnUrl || d.hlsUrl || '';
+    return !d.drmEnabled && /^https:\/\/[a-z0-9.-]+\.peotv\.lk\/.*\.m3u8(?:$|[?#])/i.test(url) ? url : null;
+  }
+  function report(d, more) {
+    var dev = read('derana-plus-device-info') || {};
+    var body = {
+      tenantId: Number(TENANT), mediaId: d.id, mediaType: 'LIVE_CHANNEL', slug: d.slug, accountOwnerId: userId(),
+      userId: (read('derana-plus-user-data') || {}).currentProfile || userId(), deviceId: dev.deviceId,
+      deviceType: 'TV', interfaceType: 'WEB', watchTime: 0, lastWatchPosition: 0, totalDuration: 0, isCompleted: false
+    };
+    for (var k in more) body[k] = more[k];
+    return body;
+  }
+  function post(path, d, body) {
+    return realFetch.call(window, STAT + path + '?title=' + encodeURIComponent(d.name), {
+      method: 'POST', cache: 'no-store', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Tenant-Id': TENANT, 'X-Platform': platform() }
+    });
+  }
+  // PEO's answer to "may this screen play?": null for yes, or its reason. No answer counts as yes, as on PEO's site.
+  function mayPlay(d, more) {
+    return post('/watch-sessions', d, report(d, more)).then(function (r) {
+      if (r.status !== 409) return null;
+      return r.json().catch(function () { return {}; }).then(function (c) {
+        return c.message || 'PEO says too many screens are playing. Stop one of them first.';
+      });
+    }, function () { return null; });
+  }
+  function watched(p) {
+    var t = Math.round(p.watched);
+    p.watched = 0;
+    return report(p.d, { watchTime: Math.max(1, t), lastWatchPosition: Math.floor(p.at), totalDuration: Math.max(1, Math.floor(p.at + 1)) });
+  }
+
+  function stopDirect() {
+    var p = direct;
+    direct = null;
+    turn++;
+    if (!p) return;
+    clearInterval(p.beat);
+    if (p.watched >= 0.5) {
+      try {
+        navigator.sendBeacon(STAT + '/common-stat?title=' + encodeURIComponent(p.d.name), new Blob([JSON.stringify(watched(p))], { type: 'application/json' }));
+      } catch (e) {}
+    }
+    if (p.hls) p.hls.destroy();
+    p.video.remove();
+  }
+  addEventListener('pagehide', stopDirect);
+
+  // The site's own players would use a second stream. Leave their pages and wait until they're gone.
+  async function clearSite() {
+    if (location.pathname === '/help') return;
+    if (/^\/watch\//.test(location.pathname)) {
+      go('/help');
+      await until(function () { return !document.querySelector('video:not(#__tvdirect)'); }, 6000);
+    }
+  }
+
+  async function playDirect(slug) {
+    stopDirect();
+    var mine = turn, Hls = window.Hls;
+    if (!Hls || !Hls.isSupported() || !token() || !userId() || !(read('derana-plus-device-info') || {}).deviceId) throw new Error('not ready');
+    var video = document.createElement('video');
+    video.id = '__tvdirect';
+    video.autoplay = false;
+    var p = direct = { slug: slug, video: video, watched: 0, at: 0, last: -1, stalls: 0, allowed: false, notice: '' };
+    // Everything that can happen at the same time does: the site's page closing, and the channel's details.
+    var gone = clearSite();
+    var answer = await fetchEarly(slug);
+    if (!answer) await until(function () { return expiry(token() || '') > Date.now() + 5000; }, 1500);
+    if (!answer) answer = await realFetch.call(window, detailsUrl(slug), { cache: 'no-store', headers: headers() });
+    if (mine !== turn) return;
+    if (!answer.ok) throw new Error('PEO answered ' + answer.status);
+    var d = await answer.clone().json();
+    var url = streamOf(d), title = d.title && typeof d.title === 'object' ? d.title.titleEn : d.title;
+    var item = { id: d.id, slug: d.slug || slug, monetization: d.monetizationResDTO || d.monetization };
+    if (!url || d.id == null || !free(item, read('derana-plus-payment-details'))) throw new Error('for PEO\'s player');
+    p.d = { id: d.id, slug: item.slug, name: String(title || slug) };
+    await gone;
+    if (mine !== turn) return;
+    document.body.appendChild(video);
+
+    // PEO is asked for a place while the stream gets ready; nothing shows until it has said yes.
+    mayPlay(p.d).then(function (no) {
+      if (mine !== turn) return;
+      if (no) return refuse(p, no);
+      p.allowed = true;
+      video.play().catch(function () {});
+    });
+    p.beat = setInterval(function () {
+      if (mine !== turn || p.watched < 0.5) return;
+      mayPlay(p.d, { watchTime: 0, lastWatchPosition: Math.floor(p.at), totalDuration: Math.floor(p.at + 1) }).then(function (no) {
+        if (mine !== turn) return;
+        if (no) return refuse(p, no);
+        post('/common-stat', p.d, watched(p)).then(function (r) {
+          if (r.status === 409 && mine === turn) refuse(p, 'PEO says too many screens are playing. Stop one of them first.');
+        }, function () {});
+      });
+    }, 15000);
+    video.addEventListener('timeupdate', function () {
+      var t = video.currentTime, step = t - p.last;
+      if (p.last >= 0 && step > 0 && step < 3) p.watched += step;
+      p.last = p.at = t;
+    });
+    start(p, url, mine);
+  }
+  function refuse(p, why) {
+    clearInterval(p.beat);
+    if (p.hls) p.hls.destroy();
+    p.hls = null;
+    p.watched = 0;
+    p.video.pause();
+    p.notice = why;
+  }
+
+  function start(p, url, mine) {
+    var Hls = window.Hls, video = p.video, repairs = 0;
+    var speed = Number(localStorage.getItem('__tvspeed')) || 8e6;
+    var hls = p.hls = new Hls({
+      enableWorker: true, lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 30, autoStartLoad: false,
+      capLevelToPlayerSize: false, startFragPrefetch: true, testBandwidth: false, abrEwmaDefaultEstimate: speed,
+      pLoader: readyList(Hls.DefaultConfig.loader)
+    });
+    hls.on(Hls.Events.MANIFEST_PARSED, function () {
+      // Top quality from the first moment if the internet is fast enough to fetch it quickly.
+      // If not, the first seconds come smaller, and then it goes to the top.
+      var top = hls.levels.length - 1, first = top;
+      while (first > 0 && hls.levels[first].bitrate * 2.5 > speed) first--;
+      p.top = top;
+      hls.startLevel = first;
+      hls.startLoad(-1);
+    });
+    hls.on(Hls.Events.FRAG_BUFFERED, function (e, x) {
+      if (x.frag.type !== 'main' || x.frag.sn === 'initSegment') return;
+      if (p.allowed && video.paused && !tv.held) video.play().catch(function () {});
+      var est = hls.bandwidthEstimate;
+      if (est > 0 && isFinite(est)) localStorage.setItem('__tvspeed', String(Math.round(est)));
+      if (!p.settled) { p.settled = true; if (hls.levels.length > 1) hls.loadLevel = p.top; }
+    });
+    // Holding on to the top must never mean stop and start: after two stalls the quality follows the internet's speed.
+    video.addEventListener('waiting', function () {
+      if (p.watched < 3 && !p.stalls || mine !== turn) return;
+      if (++p.stalls >= 2) hls.loadLevel = -1;
+    });
+    hls.on(Hls.Events.ERROR, function (e, x) {
+      if (mine !== turn) return;
+      if (x.details === 'bufferStalledError' && ++p.stalls >= 2) hls.loadLevel = -1;
+      if (!x.fatal) return;
+      p.error = x.details + (x.response ? ' ' + x.response.code : '');
+      if (x.type === Hls.ErrorTypes.MEDIA_ERROR && repairs++ < 2) return hls.recoverMediaError();
+      // Refused or gone: PEO's own player shows why, or the app connects Surfshark.
+      if (!p.watched && x.response && (x.response.code === 403 || x.response.code === 451)) { hls.destroy(); p.hls = null; return; }
+      if (p.watched > 0 && repairs++ < 5) return setTimeout(function () { if (mine === turn) hls.startLoad(-1); }, 1500);
+      usePeosPlayer(p.slug);
+    });
+    hls.loadSource(url);
+    hls.attachMedia(video);
+  }
+
+  // A channel's first list (its qualities) is only a few lines and doesn't change, so the ones
+  // for the channels above and below are fetched ahead with their details. No video is.
+  function readyList(Loader) {
+    return function (config) {
+      var real = new Loader(config);
+      var plain = real.load.bind(real);
+      real.load = function (context, cfg, on) {
+        var hit = context.type === 'manifest' && lists[context.url];
+        if (!hit || Date.now() - hit.at > KEEP) return plain(context, cfg, on);
+        var now = performance.now(), st = real.stats;
+        st.loading.start = st.loading.first = st.loading.end = now;
+        st.loaded = st.total = hit.text.length;
+        setTimeout(function () { if (!st.aborted) on.onSuccess({ url: context.url, data: hit.text, code: 200 }, st, context, null); }, 0);
+      };
+      return real;
+    };
+  }
+  async function listEarly(slug) {
+    var r = await fetchEarly(slug), url = r && streamOf(await r.clone().json());
+    if (!url || (lists[url] && Date.now() - lists[url].at < KEEP - 30000)) return;
+    var a = await realFetch.call(window, url, { cache: 'no-store' }), text = a.ok ? await a.text() : '';
+    if (/#EXT-X-STREAM-INF/.test(text)) lists[url] = { at: Date.now(), text: text };
+  }
+
   function go(path) {
     tv.held = false;
-    tv.before = (picture() || {}).currentSrc || tv.before; // the old channel lingers a moment; it isn't the new one
+    tv.before = (!direct && picture() || {}).currentSrc || tv.before; // the old channel lingers a moment; it isn't the new one
     var router = window.next && window.next.router;
     if (router && router.push) router.push(path);
     else location.assign(path);
@@ -365,10 +569,16 @@
 
   tv.state = function () {
     var v = picture();
-    var watching = /^\/watch\/(live\/|program)/.test(location.pathname);
+    var watching = !!direct || /^\/watch\/(live\/|program)/.test(location.pathname);
+    if (direct) [].forEach.call(document.querySelectorAll('video:not(#__tvdirect)'), function (x) { if (!x.paused) x.pause(); });
+    // Once the picture runs, swap the busy home page behind it for a quiet one.
+    if (direct && direct.watched > 3 && location.pathname !== '/help' && !direct.moved && window.next && window.next.router) {
+      direct.moved = true;
+      window.next.router.push('/help');
+    }
     // The site's own notice, e.g. too many screens at once. It stops the picture, so leave it stopped.
-    var notice = document.querySelector('[role=alertdialog]');
-    if (watching && v && !notice) {
+    var notice = !direct && document.querySelector('[role=alertdialog]');
+    if (watching && v && !notice && !(direct && (!direct.allowed || direct.notice))) {
       if (v.paused && !v.ended && !tv.held && v.readyState >= 2) v.play().catch(function () {});
       if (v.muted || v.volume < 1) { v.muted = false; v.volume = 1; }
     }
@@ -384,11 +594,12 @@
         '.__tvfull,.__tvfull body{background:#000!important;overflow:hidden!important}';
       document.head.appendChild(s);
     }
-    document.documentElement.classList.toggle('__tvfull', watching && !!v && v.readyState >= 2 && !notice);
+    document.documentElement.classList.toggle('__tvfull', watching && !!v && !notice);
     return {
       stale: !!tv.stale,
       ready: /(^|\.)peomobile\.com$/.test(location.hostname) && document.readyState !== 'loading' && !!document.body,
-      path: location.pathname,
+      path: direct ? '/watch/live/' + direct.slug : location.pathname,
+      direct: direct ? (direct.error || direct.hls && direct.hls.levels.length && (direct.hls.levels[direct.hls.currentLevel] || {}).height + 'p' || 'starting') : '',
       signedIn: !!token(),
       profile: !!profile(),
       profiles: ((read('derana-plus-user-data') || {}).profiles || []).map(function (p) {
@@ -400,7 +611,7 @@
       ended: !!(v && v.ended),
       show: location.pathname === '/watch/program' ? new URLSearchParams(location.search).get('title') : '',
       playing: !!(v && v.readyState >= 3 && !v.paused && v.currentSrc !== tv.before),
-      notice: notice ? notice.innerText.replace(/\s+/g, ' ').slice(0, 400) : '',
+      notice: direct ? direct.notice : notice ? notice.innerText.replace(/\s+/g, ' ').slice(0, 400) : '',
       list: tv.list,
       login: tv.login
     };
