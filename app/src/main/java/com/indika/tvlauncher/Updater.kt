@@ -76,6 +76,20 @@ object Updater {
         }
     }
 
+    /** Downloads one of our other apps from the same release and asks Android to install it. Off the main thread. */
+    fun installExtra(c: Context, file: String): String? {
+        val apk = File(c.cacheDir, file)
+        return try {
+            apk.writeBytes(get(BASE + file))
+            installFile(c, apk)
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't download $file", e)
+            "Couldn't download it. Check the TV's internet and try again."
+        } finally {
+            apk.delete()
+        }
+    }
+
     /** Asks Android to install an app file sent from the phone. Returns what's wrong with it, or null. */
     fun installFile(c: Context, apk: File): String? {
         val pkg = c.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName ?: return "That isn't an app file (.apk)."

@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "tv-launcher"
 include(":app")
 include(":homecam")
+include(":livetv")

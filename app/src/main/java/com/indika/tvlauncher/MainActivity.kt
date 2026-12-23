@@ -587,10 +587,19 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun installLiveTv() {
+        toast("Downloading Live TV...")
+        Thread {
+            val problem = Updater.installExtra(applicationContext, "live-tv.apk")
+            if (problem != null) runOnUiThread { toast(problem) }
+        }.start()
+    }
+
     private fun updatesPage() = MenuSheet.Page("Updates", "Now on version ${Updater.currentName(this)}") {
         listOfNotNull(
             update?.let { u -> MenuSheet.Item.Action("Update to ${u.name}", accent = true) { installUpdate() } },
             MenuSheet.Item.Action("Check for updates") { checkForUpdate(force = true) },
+            MenuSheet.Item.Action("Install the Live TV app", "PEO's Local Variety channels, or its newest version") { installLiveTv() },
             MenuSheet.Item.Nav("Install an app from your phone", "Send an .apk over your Wi-Fi") { phoneInstallPage() },
         )
     }

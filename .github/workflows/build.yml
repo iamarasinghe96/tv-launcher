@@ -34,6 +34,7 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/tv-launcher.apk
           cp homecam/build/outputs/apk/release/homecam-release.apk dist/homecam.apk
+          cp livetv/build/outputs/apk/release/livetv-release.apk dist/live-tv.apk
           cp tools/*.bat dist/
           VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
