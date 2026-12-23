@@ -18,6 +18,7 @@ import android.widget.ImageView
 import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -152,6 +153,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         rotator.stop()
+        phoneUpload?.stop()
         mainHandler.removeCallbacks(tasksPoll)
         super.onStop()
     }
@@ -319,6 +321,31 @@ class MainActivity : Activity() {
             if (!ok) runOnUiThread {
                 Bubble.show(this, "Couldn't download the update, try again later")
             }
+        }
+    }
+
+    private var phoneUpload: PhoneUpload? = null
+
+    /** Shows the address where a phone on the same Wi-Fi can send an app file to install. */
+    private fun phoneInstallPage(): MenuSheet.Page {
+        phoneUpload?.stop()
+        val app = applicationContext
+        val upload = PhoneUpload(
+            File(cacheDir, "from-phone.apk"),
+            onStart = { runOnUiThread { if (!isDestroyed) Bubble.show(this, "Receiving the app from your phone...") } },
+            onFile = { Updater.installFile(app, it) },
+        )
+        val address = upload.start()
+        phoneUpload = upload
+        return MenuSheet.Page("From your phone", "Works for 10 minutes") {
+            if (address == null) listOf(I("The TV isn't on your home Wi-Fi."))
+            else listOf(
+                I("1. Connect the phone to the same Wi-Fi as this TV, with its VPN off."),
+                I("2. Open this address in the phone's browser:"),
+                MenuSheet.Item.Action(address, close = false) {},
+                I("3. Choose the app file and send it."),
+                I("4. Choose Install when this TV asks."),
+            )
         }
     }
 
@@ -564,6 +591,7 @@ class MainActivity : Activity() {
         listOfNotNull(
             update?.let { u -> MenuSheet.Item.Action("Update to ${u.name}", accent = true) { installUpdate() } },
             MenuSheet.Item.Action("Check for updates") { checkForUpdate(force = true) },
+            MenuSheet.Item.Nav("Install an app from your phone", "Send an .apk over your Wi-Fi") { phoneInstallPage() },
         )
     }
 

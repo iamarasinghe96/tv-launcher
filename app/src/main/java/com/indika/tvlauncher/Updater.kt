@@ -67,25 +67,42 @@ object Updater {
         return try {
             val apk = File(c.cacheDir, "update.apk")
             apk.writeBytes(get(BASE + "tv-launcher.apk"))
-            val installer = c.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            params.setAppPackageName(c.packageName)
-            val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
-                session.openWrite("base.apk", 0, apk.length()).use { out ->
-                    apk.inputStream().use { it.copyTo(out) }
-                    session.fsync(out)
-                }
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                val pi = PendingIntent.getBroadcast(c, 7, Intent(c, Result::class.java), flags)
-                session.commit(pi.intentSender)
-            }
+            commit(c, apk, c.packageName)
             apk.delete()
             true
         } catch (e: Exception) {
             Log.w(TAG, "update failed", e)
             false
+        }
+    }
+
+    /** Asks Android to install an app file sent from the phone. Returns what's wrong with it, or null. */
+    fun installFile(c: Context, apk: File): String? {
+        val pkg = c.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName ?: return "That isn't an app file (.apk)."
+        return try {
+            commit(c, apk, pkg)
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "install from phone failed", e)
+            "The TV couldn't start installing it."
+        }
+    }
+
+    /** Hands [apk] to Android's installer, which asks before installing. */
+    private fun commit(c: Context, apk: File, pkg: String) {
+        val installer = c.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(pkg)
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            session.openWrite("base.apk", 0, apk.length()).use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+            val pi = PendingIntent.getBroadcast(c, 7, Intent(c, Result::class.java), flags)
+            session.commit(pi.intentSender)
         }
     }
 
@@ -111,10 +128,13 @@ object Updater {
                     val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                     c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                PackageInstaller.STATUS_SUCCESS -> Log.i(TAG, "updated")
+                PackageInstaller.STATUS_SUCCESS -> Toast.makeText(c, "Installed", Toast.LENGTH_LONG).show()
+                PackageInstaller.STATUS_FAILURE_CONFLICT -> Toast.makeText(
+                    c, "Another copy of this app is on the TV. Uninstall it, then send the file again.", Toast.LENGTH_LONG,
+                ).show()
                 else -> Toast.makeText(
                     c,
-                    "Update didn't install: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown"),
+                    "Didn't install: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown"),
                     Toast.LENGTH_LONG,
                 ).show()
             }
