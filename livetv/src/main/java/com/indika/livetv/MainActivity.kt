@@ -795,6 +795,11 @@ class MainActivity : Activity() {
             }
             Mode.BAR -> {
                 if (down) hideBarSoon()
+                // Left opens the list here too, unless it only moves from Rewind to Channels.
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT && !bar.getChildAt(1).isFocused) {
+                    if (down && e.repeatCount == 0) showList()
+                    return true
+                }
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (down && e.repeatCount == 0) show(Mode.WATCH)
                     return true
