@@ -20,11 +20,6 @@ class ChannelStore(c: Context) {
         get() = remote.getBoolean("ch", false)
         set(v) = remote.edit().putBoolean("ch", v).apply()
 
-    /** The owner chose not to connect Surfshark here, so it's no longer offered when the app opens. */
-    var skipVpn: Boolean
-        get() = remote.getBoolean("skip_vpn", false)
-        set(v) = remote.edit().putBoolean("skip_vpn", v).apply()
-
     fun load(): List<Channel> = try {
         parse(JSONArray(prefs.getString("list", "[]")))
     } catch (_: Exception) {

@@ -3,14 +3,11 @@ package com.indika.livetv
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.net.VpnService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -39,7 +36,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.ProgressBar
 import android.widget.TextView
 import org.json.JSONObject
 
@@ -52,10 +48,9 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     /**
      * What's on screen. SITE = PEO's own page, for steps only it can do (a code, a new profile).
-     * SETUP = the one-time Surfshark connection.
      * BAR and GUIDE lie over the picture: the Channels and Rewind buttons, and the Rewind panel.
      */
-    private enum class Mode { WAIT, SIGN_IN, SITE, LIST, WATCH, BAR, GUIDE, SETUP }
+    private enum class Mode { WAIT, SIGN_IN, SITE, LIST, WATCH, BAR, GUIDE }
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var login: SavedLogin
@@ -96,18 +91,7 @@ class MainActivity : Activity() {
     private var asking: AlertDialog? = null
     private var typed = ""
     private var visible = false
-    private lateinit var link: VpnLink
-    private var phone: PhoneSetup? = null
-    private var siteOpen = false // Surfshark is ready, so PEO's site may be used
-    private var askedVpn = false
-    private var enteredAt = 0L
-    private var firstTries = 0
-    private var resumeChannel = false // left while watching: go back to that channel
-    private lateinit var spinner: ProgressBar
-    private lateinit var setup: LinearLayout
-    private lateinit var setupText: TextView
-    private lateinit var setupAddress: TextView
-    private lateinit var setupSkip: Button
+    private var closed = false // left the screen, so the site was closed
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -115,8 +99,9 @@ class MainActivity : Activity() {
         store = ChannelStore(this)
         helper = assets.open("page.js").bufferedReader().use { it.readText() }
         channels = store.load()
-        link = VpnLink.get(this)
         buildScreen()
+        openSite(HOME)
+        if (channels.isNotEmpty()) showList() else wait("Opening PEO...")
     }
 
     override fun onStart() {
@@ -124,7 +109,8 @@ class MainActivity : Activity() {
         visible = true
         web.onResume()
         label.visibility = View.GONE
-        begin()
+        if (closed) reopen()
+        closed = false
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -134,91 +120,9 @@ class MainActivity : Activity() {
         super.onStop()
         visible = false
         main.removeCallbacksAndMessages(null)
-        siteOpen = false
+        closed = true
         web.loadUrl("about:blank")
         web.onPause()
-        phone?.stop()
-        phone = null
-        link.disconnect()
-    }
-
-    // ---- Surfshark ----
-
-    /** Every time the app comes on screen: Surfshark first, then PEO. */
-    private fun begin() {
-        if (watching) resumeChannel = true
-        siteOpen = false
-        when {
-            link.isSet -> connect()
-            // With the Surfshark app already connected there's nothing to set up.
-            !store.skipVpn && !otherVpn() -> showSetup()
-            else -> enter()
-        }
-    }
-
-    private fun connect() {
-        val permission = VpnService.prepare(this)
-        if (permission != null) {
-            // Android asks this once.
-            if (askedVpn) return wait("Live TV needs your permission to connect to Surfshark.\n\nPress OK to try again, then choose OK or Allow.")
-            askedVpn = true
-            wait("")
-            try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(permission, 1)
-            } catch (_: ActivityNotFoundException) {
-                store.skipVpn = true
-                wait("This TV doesn't let Live TV connect to Surfshark by itself. Use the Surfshark app instead.\n\nPress OK to try again.")
-                link.clear()
-            }
-            return
-        }
-        wait("Connecting to Sri Lanka...")
-        link.connect { problem ->
-            if (!visible) return@connect
-            if (problem == null) enter()
-            else cover("$problem\n\nPress OK to try again. If it keeps happening, press Up to set up Surfshark again.")
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
-        if (request == 1 && visible && !siteOpen && !link.busy) begin()
-    }
-
-    /** Connected, or not using it: open PEO, back at the channel that was on. */
-    private fun enter() {
-        siteOpen = true
-        askedVpn = false
-        enteredAt = SystemClock.elapsedRealtime()
-        firstTries = 0
-        if (resumeChannel && current in channels.indices) {
-            resumeChannel = false
-            return retry()
-        }
-        resumeChannel = false
-        wait("Opening PEO...")
-        openSite(HOME)
-        if (channels.isNotEmpty()) showList()
-    }
-
-    private fun showSetup() {
-        link.disconnect()
-        siteOpen = false
-        web.loadUrl("about:blank")
-        show(Mode.SETUP)
-        cover("")
-        phone?.stop()
-        val page = PhoneSetup { text -> link.save(text).also { if (it == null) runOnUiThread { if (visible) begin() } } }
-        phone = page
-        val address = page.start()
-        setupText.text = if (address == null) "The TV isn't on your home Wi-Fi."
-        else "Do this once, and Surfshark connects when Live TV opens and disconnects when you leave it.\n\n" +
-            "1. Turn off Surfshark on this TV and on your phone.\n" +
-            "2. Put your phone on the same Wi-Fi as this TV.\n" +
-            "3. Open this address in your phone's browser. The rest of the steps are there."
-        setupAddress.text = address?.removePrefix("http://") ?: ""
-        setupSkip.requestFocus()
     }
 
     override fun onDestroy() {
@@ -249,12 +153,7 @@ class MainActivity : Activity() {
                 r.isForMainFrame && !isPeo(r.url)
 
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-                if (!siteOpen || !r.isForMainFrame || !isPeo(r.url)) return
-                // The first page can trip over the switch to the new connection: quietly try again.
-                if (link.up && firstTries < 3 && SystemClock.elapsedRealtime() - enteredAt < 15_000) {
-                    firstTries++
-                    main.postDelayed({ if (siteOpen) web.loadUrl(r.url.toString()) }, 800)
-                } else if (mode == Mode.WAIT || mode == Mode.WATCH)
+                if (r.isForMainFrame && isPeo(r.url) && (mode == Mode.WAIT || mode == Mode.WATCH))
                     cover("The TV couldn't reach PEO's site.\n\n${hint()}\n\nPress OK to try again.")
             }
 
@@ -264,7 +163,7 @@ class MainActivity : Activity() {
                 web.destroy()
                 web = newWeb()
                 root.addView(web, 0, match())
-                if (visible && siteOpen) reopen()
+                if (visible) reopen()
                 return true
             }
         }
@@ -298,12 +197,10 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val url = web.url?.let { Uri.parse(it) }
-            if (!siteOpen) {
-                // Still connecting, or being set up.
-            } else if (url != null && isPeo(url)) {
+            if (url != null && isPeo(url)) {
                 run("window.__tv ? JSON.stringify(window.__tv.state()) : 0") { answer ->
                     if (answer == "0" && visible) run("$helper\n0")
-                    if (visible && siteOpen) try {
+                    if (visible) try {
                         // The answer is JSON text inside a JSON string.
                         val text = org.json.JSONTokener(answer).nextValue() as? String
                         if (text != null) onState(JSONObject(text))
@@ -409,17 +306,11 @@ class MainActivity : Activity() {
 
     /** The likeliest reason nothing loads from Australia, said plainly. */
     private fun hint(): String {
-        if (link.isSet && link.up) return "Surfshark is connected to Sri Lanka, so this may be PEO's side."
-        if (link.isSet) return "Surfshark was disconnected."
-        if (getSystemService(ConnectivityManager::class.java).activeNetwork == null) return "The TV isn't connected to the internet."
-        return if (otherVpn()) "Check that Surfshark is connected to Sri Lanka."
-        else "Surfshark is off. Outside Sri Lanka, connect it to Sri Lanka first, or choose Surfshark connection at the end of the channel list."
-    }
-
-    /** Whether this app's traffic already goes through a VPN, such as the Surfshark app's. */
-    private fun otherVpn(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java)
-        return cm.getNetworkCapabilities(cm.activeNetwork ?: return false)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val net = cm.activeNetwork ?: return "The TV isn't connected to the internet."
+        val vpn = cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        return if (vpn) "Check that Surfshark is connected to Sri Lanka."
+        else "Surfshark is off. Outside Sri Lanka, open Surfshark and connect to Sri Lanka first."
     }
 
     // ---- Signing in ----
@@ -627,7 +518,7 @@ class MainActivity : Activity() {
                 val near = listOf(channels[(current + 1) % n], channels[(current + n - 1) % n]).joinToString { JSONObject.quote(it.slug) }
                 run("window.__tv.warm([$near]), window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
             }
-            hideCover()
+            cover.visibility = View.GONE
             return
         }
         lastTime = time
@@ -642,7 +533,7 @@ class MainActivity : Activity() {
     }
 
     private fun fillList(focusSlug: String?) {
-        val rows = channels.mapIndexed { i, c -> "${i + 1}    ${c.name}" } + listOf("Refresh the channel list", "Surfshark connection", "Sign out")
+        val rows = channels.mapIndexed { i, c -> "${i + 1}    ${c.name}" } + listOf("Refresh the channel list", "Sign out")
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
             override fun getView(position: Int, v: View?, parent: ViewGroup) = (super.getView(position, v, parent) as TextView).apply {
                 val extra = position >= channels.size
@@ -670,15 +561,6 @@ class MainActivity : Activity() {
                 wait("Getting your channels...")
                 openSite(HOME)
             }
-            i == channels.size + 1 -> if (!link.isSet) showSetup() else AlertDialog.Builder(this).setTitle("Surfshark")
-                .setMessage("Live TV connects to Surfshark in Sri Lanka when it opens, and disconnects when you leave.")
-                .setPositiveButton("Set up again") { _, _ -> showSetup() }
-                .setNeutralButton("Stop using it here") { _, _ ->
-                    link.clear()
-                    store.skipVpn = true
-                    begin()
-                }
-                .setNegativeButton("Cancel", null).show()
             else -> AlertDialog.Builder(this).setTitle("Sign out of PEO on this TV?")
                 .setMessage("The remembered number and password are removed too.")
                 .setPositiveButton("Sign out") { _, _ -> signOut() }
@@ -769,14 +651,8 @@ class MainActivity : Activity() {
                     return true
                 }
             }
-            Mode.WAIT -> if (code == KeyEvent.KEYCODE_DPAD_UP && cover.text.contains("press Up to set up")) {
-                if (down && e.repeatCount == 0) showSetup()
-                return true
-            } else if (ok) {
-                if (down && e.repeatCount == 0 && cover.text.contains("OK to try again") && (!siteOpen || (link.isSet && !link.up))) {
-                    askedVpn = false
-                    begin()
-                } else if (down && e.repeatCount == 0 && cover.text.contains("OK to try again")) {
+            Mode.WAIT -> if (ok) {
+                if (down && e.repeatCount == 0 && cover.text.contains("OK to try again")) {
                     refreshed = false
                     wait("Opening PEO...")
                     openSite(HOME)
@@ -818,7 +694,6 @@ class MainActivity : Activity() {
 
     private fun retry() {
         val c = channels.getOrNull(current) ?: return
-        if (link.isSet && !link.up) return begin()
         open(current, now = true) // a show that failed goes back to its live channel
         main.removeCallbacks(openNow)
         hardOpen(c)
@@ -846,26 +721,18 @@ class MainActivity : Activity() {
         web.visibility = View.VISIBLE
         signIn.visibility = if (m == Mode.SIGN_IN) View.VISIBLE else View.GONE
         listPanel.visibility = if (m == Mode.LIST) View.VISIBLE else View.GONE
-        setup.visibility = if (m == Mode.SETUP) View.VISIBLE else View.GONE
         bar.visibility = if (m == Mode.BAR) View.VISIBLE else View.GONE
         guide.visibility = if (m == Mode.GUIDE) View.VISIBLE else View.GONE
-        if (m == Mode.SITE || (m == Mode.WATCH && played)) hideCover()
+        if (m == Mode.SITE || (m == Mode.WATCH && played)) cover.visibility = View.GONE
         if (!watching) label.visibility = View.GONE
         val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (watching || m == Mode.SETUP) window.addFlags(keepOn) else window.clearFlags(keepOn)
+        if (watching) window.addFlags(keepOn) else window.clearFlags(keepOn)
         if (m == Mode.WATCH || m == Mode.SITE || m == Mode.WAIT) root.requestFocus()
     }
 
     private fun cover(text: String) {
         cover.text = text
         cover.visibility = View.VISIBLE
-        // "Doing something..." turns the ring; a finished message doesn't.
-        spinner.visibility = if (text.endsWith("...")) View.VISIBLE else View.GONE
-    }
-
-    private fun hideCover() {
-        cover.visibility = View.GONE
-        spinner.visibility = View.GONE
     }
 
     private fun wait(text: String) {
@@ -942,8 +809,6 @@ class MainActivity : Activity() {
             setPadding(dp(80), dp(40), dp(80), dp(40))
         }
         root.addView(cover, match())
-        spinner = ProgressBar(this).apply { visibility = View.GONE }
-        root.addView(spinner, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER).apply { bottomMargin = dp(80) })
 
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         fun field(hintText: String, type: Int, action: Int) = EditText(this).apply {
@@ -991,32 +856,6 @@ class MainActivity : Activity() {
         }
         // High on the screen, so the TV's keyboard doesn't cover the boxes.
         root.addView(signIn, FrameLayout.LayoutParams(dp(460), wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(36) })
-
-        setupText = text(18f, 0xFFC5D0D8.toInt())
-        setupAddress = text(32f, 0xFF4FC3F7.toInt()).apply { typeface = Typeface.DEFAULT_BOLD }
-        setupSkip = Button(this).apply {
-            text = "Not now"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setBackgroundResource(R.drawable.focus_bg)
-            setPadding(dp(24), dp(8), dp(24), dp(8))
-            setOnClickListener {
-                phone?.stop()
-                if (!link.isSet) store.skipVpn = true
-                begin()
-            }
-        }
-        setup = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val space = { w: Int -> LinearLayout.LayoutParams(w, wrap).apply { topMargin = dp(22) } }
-            addView(text(28f).apply { text = "Connect Surfshark"; typeface = Typeface.DEFAULT_BOLD })
-            addView(setupText, space(ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(setupAddress, space(wrap))
-            addView(setupSkip, space(wrap))
-            visibility = View.GONE
-        }
-        root.addView(setup, FrameLayout.LayoutParams(dp(680), wrap, Gravity.CENTER))
 
         listTitle = text(24f).apply {
             text = "Local Variety"
