@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
@@ -30,11 +32,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.AdapterView
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -100,11 +103,13 @@ class MainActivity : Activity() {
     private var enteredAt = 0L
     private var quietTries = 0
     private lateinit var spinner: ProgressBar
+    private lateinit var logos: Logos
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         login = SavedLogin(this)
         store = ChannelStore(this)
+        logos = Logos(this, dp(80), dp(44))
         helper = assets.open("page.js").bufferedReader().use { it.readText() }
         channels = store.load()
         buildScreen()
@@ -325,9 +330,10 @@ class MainActivity : Activity() {
         val focused = channels.getOrNull(list.selectedItemPosition)?.slug
         channels = fresh
         store.save(fresh)
+        fresh.forEach { logos.get(it.logo) } // so they're ready when the channel changes
         current = channels.indexOfFirst { it.slug == on }
         fillList(focused)
-        listTitle.text = if (got.optBoolean("row")) "Local Variety" else "All live channels"
+        listTitle.text = if (got.optBoolean("row")) Sinhala.LOCAL else Sinhala.ALL
         if (mode == Mode.WAIT) showList()
     }
 
@@ -476,7 +482,7 @@ class MainActivity : Activity() {
         store.last = c.slug
         show = null
         began()
-        showLabel("${current + 1}   ${c.name}")
+        showChannel(c)
         main.removeCallbacks(openNow)
         // The first press opens at once; more presses right behind it wait for the last one.
         val quick = openedAt - steppedAt < 700
@@ -502,7 +508,7 @@ class MainActivity : Activity() {
     private fun openGuide() {
         val c = channels.getOrNull(current) ?: return
         show(Mode.GUIDE)
-        guide.message(c.name, "Loading the programmes...")
+        guide.message(c.title, "Loading the programmes...")
         guide.focusList()
         run("window.__tv && window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
         guideTries = 0
@@ -519,9 +525,9 @@ class MainActivity : Activity() {
                 if (mode != Mode.GUIDE) return@run
                 val g = (org.json.JSONTokener(answer).nextValue() as? String)?.let { JSONObject(it) }
                 when {
-                    g?.optString("status") == "done" -> { guide.fill(c.name, g); guide.focusList() }
+                    g?.optString("status") == "done" -> { guide.fill(c.title, g); guide.focusList() }
                     g?.optString("status") == "error" || ++guideTries > 80 ->
-                        guide.message(c.name, "Couldn't get the programmes. Press Back, then try Rewind again.")
+                        guide.message(c.title, "Couldn't get the programmes. Press Back, then try Rewind again.")
                     else -> main.postDelayed(this, 250)
                 }
             }
@@ -586,7 +592,7 @@ class MainActivity : Activity() {
             if (!played) {
                 played = true
                 connects = 0
-                if (past == null) showLabel("${current + 1}   ${c.name}")
+                if (past == null) showChannel(c)
             } else if (!warmed && now - openedAt > 3_000) {
                 // Settled on this channel: get the ones above and below, and its programmes, ready.
                 warmed = true
@@ -611,17 +617,45 @@ class MainActivity : Activity() {
     }
 
     private fun fillList(focusSlug: String?) {
-        val rows = channels.mapIndexed { i, c -> "${i + 1}    ${c.name}" } + listOf("Refresh the channel list", "Sign out")
-        list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
-            override fun getView(position: Int, v: View?, parent: ViewGroup) = (super.getView(position, v, parent) as TextView).apply {
-                val extra = position >= channels.size
-                setTextColor(if (extra) 0xFF9FB3BD.toInt() else Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (extra) 16f else 20f)
-                typeface = if (position == current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            }
-        }
+        list.adapter = ListRows()
         val at = channels.indexOfFirst { it.slug == focusSlug }
         list.setSelection(if (at >= 0) at else 0)
+    }
+
+    /** The channels with their number and logo, then the two things to do. */
+    private inner class ListRows : BaseAdapter() {
+        private val extras = listOf("Refresh the channel list", "Sign out")
+        override fun getCount() = channels.size + extras.size
+        override fun getItem(i: Int): Any = i
+        override fun getItemId(i: Int) = i.toLong()
+
+        override fun getView(i: Int, old: View?, parent: ViewGroup): View {
+            val row = old as? LinearLayout ?: newRow()
+            val number = row.getChildAt(0) as TextView
+            val logo = row.getChildAt(1) as ImageView
+            val name = row.getChildAt(2) as TextView
+            val c = channels.getOrNull(i)
+            number.visibility = if (c != null) View.VISIBLE else View.GONE
+            logo.visibility = number.visibility
+            number.text = "${i + 1}"
+            name.text = c?.title ?: extras.getOrNull(i - channels.size)
+            name.setTextColor(if (c == null) 0xFF9FB3BD.toInt() else Color.WHITE)
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (c == null) 16f else 20f)
+            name.typeface = if (c != null && i == current) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            logo.tag = c?.logo
+            logo.setImageBitmap(c?.let { logos.get(it.logo) { b -> if (logo.tag == it.logo) logo.setImageBitmap(b) } })
+            return row
+        }
+
+        private fun newRow() = LinearLayout(this@MainActivity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            addView(text(16f, 0xFF9FB3BD.toInt()), LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER },
+                LinearLayout.LayoutParams(dp(64), dp(38)).apply { marginEnd = dp(14) })
+            addView(text(20f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     private val warmRow = Runnable {
@@ -875,8 +909,17 @@ class MainActivity : Activity() {
 
     private val hideLabel = Runnable { label.visibility = View.GONE }
 
-    private fun showLabel(text: String) {
+    /** The channel's number, logo and name. */
+    private fun showChannel(c: Channel) {
+        val line = "${current + 1}   ${c.title}"
+        showLabel(line, logos.get(c.logo) { if (label.text.toString() == line) labelLogo(it) })
+    }
+
+    private fun labelLogo(b: Bitmap?) = label.setCompoundDrawablesWithIntrinsicBounds(b?.let { BitmapDrawable(resources, it) }, null, null, null)
+
+    private fun showLabel(text: String, logo: Bitmap? = null) {
         label.text = text
+        labelLogo(logo)
         label.visibility = View.VISIBLE
         main.removeCallbacks(hideLabel)
         main.postDelayed(hideLabel, 4000)
@@ -957,7 +1000,7 @@ class MainActivity : Activity() {
         root.addView(signIn, FrameLayout.LayoutParams(dp(460), wrap, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(36) })
 
         listTitle = text(24f).apply {
-            text = "Local Variety"
+            text = Sinhala.LOCAL
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(16), 0, 0, dp(12))
         }
@@ -995,8 +1038,8 @@ class MainActivity : Activity() {
         }
         bar = LinearLayout(this).apply {
             val gap = { LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = dp(16) } }
-            addView(barButton("Channels") { showList() }, gap())
-            addView(barButton("Rewind") { openGuide() }, gap())
+            addView(barButton(Sinhala.CHANNELS) { showList() }, gap())
+            addView(barButton(Sinhala.REWIND) { openGuide() }, gap())
             visibility = View.GONE
         }
         root.addView(bar, FrameLayout.LayoutParams(wrap, wrap, Gravity.BOTTOM or Gravity.START).apply {
@@ -1010,6 +1053,8 @@ class MainActivity : Activity() {
         label = text(24f).apply {
             setBackgroundColor(0xCC0F2027.toInt())
             setPadding(dp(20), dp(12), dp(20), dp(12))
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(16)
             visibility = View.GONE
         }
         root.addView(label, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END).apply {

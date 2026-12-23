@@ -196,6 +196,12 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
     }
 }
 
+/** Off the main thread only. */
+internal fun download(url: String): ByteArray {
+    val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
+    return try { conn.inputStream.use { it.readBytes() } } finally { conn.disconnect() }
+}
+
 /** Small programme pictures: fetched and shrunk off the screen's thread, the recent ones kept. */
 private class Pictures {
     private val main = Handler(Looper.getMainLooper())
@@ -220,8 +226,7 @@ private class Pictures {
     }
 
     private fun load(url: String, width: Int): Bitmap? = try {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 8000; readTimeout = 8000 }
-        val bytes = try { conn.inputStream.use { it.readBytes() } } finally { conn.disconnect() }
+        val bytes = download(url)
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
         o.inJustDecodeBounds = false

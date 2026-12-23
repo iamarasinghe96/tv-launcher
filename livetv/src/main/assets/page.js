@@ -84,6 +84,11 @@
         (!e.expiresAt || Date.parse(e.expiresAt) > Date.now());
     });
   }
+  // The see-through picture with the channel's logo; failing that, its ordinary picture.
+  function logo(m) {
+    var p = (Array.isArray(m.posters) ? m.posters : []).filter(function (x) { return x && x.caption === 'TITLE_POSTER'; })[0] || {};
+    return m.posterTitleUrl || p.cdnUrl || p.sourceUrl || m.posterUrl || '';
+  }
   function isLive(m) {
     return m && m.slug && /^(LIVE_CHANNELS?|LIVE|CHANNELS?)$/i.test(m.mediaType || '');
   }
@@ -129,7 +134,7 @@
         bySlug[m.slug] = 1;
         if (!free(m, pay)) { locked++; return; }
         var t = m.title && typeof m.title === 'object' ? m.title.titleEn : m.title;
-        channels.push({ slug: m.slug, name: String(t || m.name || m.slug), logo: m.posterTitleUrl || m.posterUrl || '' });
+        channels.push({ slug: m.slug, name: String(t || m.name || m.slug), logo: logo(m) });
       });
       tv.list = { status: 'done', row: !!row, channels: channels, locked: locked };
     } catch (e) {

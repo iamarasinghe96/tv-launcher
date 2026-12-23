@@ -4,7 +4,10 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-class Channel(val slug: String, val name: String)
+class Channel(val slug: String, val name: String, val logo: String) {
+    /** The name to show: in Sinhala when it's known. */
+    val title = Sinhala.name(name)
+}
 
 /** The channel list from last time, so it's on screen at once while a fresh one loads. */
 class ChannelStore(c: Context) {
@@ -28,7 +31,7 @@ class ChannelStore(c: Context) {
 
     fun save(list: List<Channel>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("slug", it.slug).put("name", it.name)) }
+        list.forEach { a.put(JSONObject().put("slug", it.slug).put("name", it.name).put("logo", it.logo)) }
         prefs.edit().putString("list", a.toString()).apply()
     }
 
@@ -37,7 +40,7 @@ class ChannelStore(c: Context) {
     companion object {
         fun parse(a: JSONArray): List<Channel> = (0 until a.length()).map {
             val o = a.getJSONObject(it)
-            Channel(o.getString("slug"), o.getString("name"))
+            Channel(o.getString("slug"), o.getString("name"), o.optString("logo"))
         }
     }
 }
