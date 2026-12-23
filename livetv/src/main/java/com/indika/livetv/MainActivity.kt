@@ -508,7 +508,7 @@ class MainActivity : Activity() {
     private fun openGuide() {
         val c = channels.getOrNull(current) ?: return
         show(Mode.GUIDE)
-        guide.message(c.title, "Loading the programmes...")
+        guide.message(c.title, Sinhala.GUIDE_LOADING)
         guide.focusList()
         run("window.__tv && window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
         guideTries = 0
@@ -527,7 +527,7 @@ class MainActivity : Activity() {
                 when {
                     g?.optString("status") == "done" -> { guide.fill(c.title, g); guide.focusList() }
                     g?.optString("status") == "error" || ++guideTries > 80 ->
-                        guide.message(c.title, "Couldn't get the programmes. Press Back, then try Rewind again.")
+                        guide.message(c.title, Sinhala.GUIDE_FAILED)
                     else -> main.postDelayed(this, 250)
                 }
             }
@@ -540,14 +540,14 @@ class MainActivity : Activity() {
         when {
             s.playable -> playShow(c, s)
             now >= s.start && now < s.end -> if (show == null) show(Mode.WATCH) else open(current, now = true)
-            else -> showLabel(if (s.start > now) "That one hasn't been on yet" else "PEO doesn't have that one to play again")
+            else -> showLabel(if (s.start > now) Sinhala.NOT_YET else Sinhala.NOT_KEPT)
         }
     }
 
     private fun playShow(c: Channel, s: Show) {
         show = s
         began()
-        showLabel("${s.title}   OK pauses, Left and Right skip, Back returns to live")
+        showLabel("${s.title}   ${Sinhala.SHOW_KEYS}")
         run("window.__tv.playShow(${JSONObject.quote(c.slug)}, ${JSONObject.quote(s.day)}, ${s.index}), 0")
     }
 

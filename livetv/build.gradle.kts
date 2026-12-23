@@ -11,8 +11,8 @@ android {
         applicationId = "com.indika.livetv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     // Same fixed key as the launcher, so updates install over the previous version.

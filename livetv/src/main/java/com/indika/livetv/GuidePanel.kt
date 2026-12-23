@@ -24,6 +24,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -57,7 +58,7 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
         setBackgroundColor(0xF20B1220.toInt())
         setPadding(dp(20), dp(24), dp(20), dp(8))
         addView(title)
-        addView(text(13f, 0xFF9FB3BD.toInt()).apply { text = "Sri Lanka time.  Left and Right change the day." })
+        addView(text(13f, 0xFF9FB3BD.toInt()).apply { text = Sinhala.GUIDE_HELP })
         dayScroll.addView(dayRow)
         addView(dayScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(10) })
         addView(note)
@@ -94,7 +95,7 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
                 )
             }
         }
-        if (days.isEmpty()) return message(channel, "PEO has no programme guide for this channel.")
+        if (days.isEmpty()) return message(channel, Sinhala.GUIDE_EMPTY)
         title.text = channel
         dayRow.removeAllViews()
         val today = colombo("yyyy-MM-dd").format(Date())
@@ -102,10 +103,12 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
         days.forEach { (d, _) ->
             dayRow.addView(text(16f).apply {
                 text = when (d) {
-                    today -> "TODAY"
-                    yesterday -> "YESTERDAY"
+                    today -> Sinhala.TODAY
+                    yesterday -> Sinhala.YESTERDAY
                     else -> try {
-                        colombo("EEE").format(colombo("yyyy-MM-dd").parse(d)!!).uppercase(Locale.US)
+                        Sinhala.day(Calendar.getInstance(TimeZone.getTimeZone("Asia/Colombo")).apply {
+                            time = colombo("yyyy-MM-dd").parse(d)!!
+                        }.get(Calendar.DAY_OF_WEEK))
                     } catch (_: Exception) { d }
                 }
                 typeface = Typeface.DEFAULT_BOLD
@@ -148,11 +151,11 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
             val now = System.currentTimeMillis()
             val on = now >= s.start && now < s.end
             r.title.text = s.title
-            r.time.text = "${clock(s.from)} - ${clock(s.to)}" + when {
-                on -> "   ON NOW"
+            r.time.text = "${Sinhala.clock(s.from)} - ${Sinhala.clock(s.to)}" + when {
+                on -> "   ${Sinhala.ON_NOW}"
                 s.playable -> ""
-                s.start > now -> "   Later"
-                else -> "   Not available"
+                s.start > now -> "   ${Sinhala.LATER}"
+                else -> "   ${Sinhala.NOT_AVAILABLE}"
             }
             r.time.setTextColor(if (on) 0xFF4FC3F7.toInt() else 0xFF9FB3BD.toInt())
             r.title.alpha = if (s.playable || on) 1f else 0.5f
@@ -177,11 +180,6 @@ class GuidePanel(c: Context, private val onPick: (Show) -> Unit) : LinearLayout(
             addView(w)
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
         tag = Row(p, t, w)
-    }
-
-    private fun clock(t: String): String {
-        val h = t.take(2).toIntOrNull() ?: return t
-        return "${if (h % 12 == 0) 12 else h % 12}${t.drop(2)} ${if (h < 12) "AM" else "PM"}"
     }
 
     private fun colombo(f: String) = SimpleDateFormat(f, Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Colombo") }

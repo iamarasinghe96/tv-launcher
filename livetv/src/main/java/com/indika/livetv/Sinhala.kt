@@ -12,6 +12,31 @@ object Sinhala {
     const val LOCAL = "දේශීය නාලිකා"
     const val ALL = "සියලු නාලිකා"
 
+    // The Rewind panel, and the labels shown when a programme is picked in it.
+    const val GUIDE_HELP = "ශ්‍රී ලංකා වේලාව.  දවස මාරු කරන්න වම හෝ දකුණ ඔබන්න."
+    const val GUIDE_LOADING = "වැඩසටහන් ගේනවා..."
+    const val GUIDE_FAILED = "වැඩසටහන් ගන්න බැරි වුණා. Back ඔබලා ආයෙත් උත්සාහ කරන්න."
+    const val GUIDE_EMPTY = "මේ නාලිකාවට වැඩසටහන් ලැයිස්තුවක් නැහැ."
+    const val TODAY = "අද"
+    const val YESTERDAY = "ඊයේ"
+    const val ON_NOW = "දැන් යනවා"
+    const val LATER = "පසුව"
+    const val NOT_AVAILABLE = "බලන්න බැහැ"
+    const val NOT_YET = "මේ වැඩසටහන තවම විකාශය වෙලා නැහැ"
+    const val NOT_KEPT = "මේ වැඩසටහන නැවත බලන්න බැහැ"
+    const val SHOW_KEYS = "OK: නවත්වන්න   වම / දකුණ: පස්සට / ඉදිරියට   Back: සජීවී"
+
+    /** Sunday first, as Calendar counts them. */
+    private val DAYS = listOf("ඉරිදා", "සඳුදා", "අඟහරුවාදා", "බදාදා", "බ්‍රහස්පතින්දා", "සිකුරාදා", "සෙනසුරාදා")
+
+    fun day(calendarDay: Int) = DAYS[calendarDay - 1]
+
+    /** "14:05" as "ප.ව. 2:05". */
+    fun clock(t: String): String {
+        val h = t.take(2).toIntOrNull() ?: return t
+        return "${if (h < 12) "පෙ.ව." else "ප.ව."} ${if (h % 12 == 0) 12 else h % 12}${t.drop(2)}"
+    }
+
     private val WHOLE = mapOf(
         "the buddhist" to "බෞද්ධයා",
         "the buddhist tv" to "බෞද්ධයා",
