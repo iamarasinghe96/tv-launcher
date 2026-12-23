@@ -28,6 +28,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -40,13 +41,16 @@ import org.json.JSONObject
 
 /**
  * Plays the "Local Variety" live channels of the owner's own PEO account like a TV:
- * a channel list, and Up/Down to change channel. Everything comes from peomobile.com
+ * a channel list, Up/Down to change channel, and Rewind for past programmes. Everything comes from peomobile.com
  * itself, in a browser view; assets/page.js is the helper that runs in its pages.
  * PEO decides what the account may watch, as it does in any browser.
  */
 class MainActivity : Activity() {
-    /** What's on screen. SITE = PEO's own page, for steps only it can do (a code, a new profile). */
-    private enum class Mode { WAIT, SIGN_IN, SITE, LIST, WATCH }
+    /**
+     * What's on screen. SITE = PEO's own page, for steps only it can do (a code, a new profile).
+     * BAR and GUIDE lie over the picture: the Channels and Rewind buttons, and the Rewind panel.
+     */
+    private enum class Mode { WAIT, SIGN_IN, SITE, LIST, WATCH, BAR, GUIDE }
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var login: SavedLogin
@@ -65,12 +69,17 @@ class MainActivity : Activity() {
     private lateinit var listTitle: TextView
     private lateinit var list: ListView
     private lateinit var label: TextView
+    private lateinit var bar: LinearLayout
+    private lateinit var guide: GuidePanel
 
     private var mode = Mode.WAIT
     private var channels = emptyList<Channel>()
     private var current = -1 // the channel that's on, or being opened
     private var openedAt = 0L
     private var hardOpened = false // this channel was already retried with a full page load
+    private var show: Show? = null // a past programme from the Rewind panel, instead of the live channel
+    private var steppedAt = 0L
+    private var warmed = false
     private var played = false // this channel has shown a picture
     private var lastTime = -1.0
     private var stuckSince = 0L
@@ -189,7 +198,8 @@ class MainActivity : Activity() {
         override fun run() {
             val url = web.url?.let { Uri.parse(it) }
             if (url != null && isPeo(url)) {
-                run("$helper\nwindow.__tv && JSON.stringify(window.__tv.state())") { answer ->
+                run("window.__tv ? JSON.stringify(window.__tv.state()) : 0") { answer ->
+                    if (answer == "0" && visible) run("$helper\n0")
                     if (visible) try {
                         // The answer is JSON text inside a JSON string.
                         val text = org.json.JSONTokener(answer).nextValue() as? String
@@ -201,7 +211,8 @@ class MainActivity : Activity() {
             } else if (mode == Mode.WAIT) {
                 waitedTooLong()
             }
-            main.postDelayed(this, 700)
+            // Look often while something is opening, so its picture shows the moment it's there.
+            main.postDelayed(this, if (mode == Mode.WATCH && !played) 150 else 700)
         }
     }
 
@@ -246,13 +257,17 @@ class MainActivity : Activity() {
 
         val got = s.optJSONObject("list")
         when (got?.optString("status")) {
-            "done" -> if (readingList) { readingList = false; onChannels(got) }
+            "done" -> if (readingList) { 
+                readingList = false
+                onChannels(got)
+                run("window.__tv.list = { status: 'taken' }, 0")
+            }
             "error" -> if (readingList) {
                 readingList = false
                 refreshed = true
                 if (channels.isEmpty()) wait("Couldn't get the channels: ${got.optString("message")}.\n\n${hint()}\n\nPress OK to try again.")
             }
-            "idle" -> if (!refreshed && mode != Mode.WATCH && !path.startsWith("/auth") && !path.startsWith("/profiles")) {
+            "idle" -> if (!refreshed && !watching && !path.startsWith("/auth") && !path.startsWith("/profiles")) {
                 readingList = true
                 run("window.__tv.discover(), 0")
             }
@@ -264,6 +279,8 @@ class MainActivity : Activity() {
         }
         if (mode == Mode.WATCH) watchPicture(s, path)
     }
+
+    private val watching get() = mode == Mode.WATCH || mode == Mode.BAR || mode == Mode.GUIDE
 
     private fun onChannels(got: JSONObject) {
         refreshed = true
@@ -384,16 +401,83 @@ class MainActivity : Activity() {
         current = (i + channels.size) % channels.size
         val c = channels[current]
         store.last = c.slug
-        show(Mode.WATCH)
-        cover("")
+        show = null
+        began()
         showLabel("${current + 1}   ${c.name}")
+        main.removeCallbacks(openNow)
+        // The first press opens at once; more presses right behind it wait for the last one.
+        val quick = openedAt - steppedAt < 700
+        steppedAt = openedAt
+        main.postDelayed(openNow, if (now || !quick) 0 else 350)
+    }
+
+    /** Something new is about to play. */
+    private fun began() {
         openedAt = SystemClock.elapsedRealtime()
+        stuckSince = openedAt
         played = false
+        warmed = false
         hardOpened = false
         lastTime = -1.0
-        stuckSince = openedAt
-        main.removeCallbacks(openNow)
-        main.postDelayed(openNow, if (now) 0 else 450)
+        show(Mode.WATCH)
+        cover("")
+    }
+
+    // ---- Rewind ----
+
+    private fun openGuide() {
+        val c = channels.getOrNull(current) ?: return
+        show(Mode.GUIDE)
+        guide.message(c.name, "Loading the programmes...")
+        guide.focusList()
+        run("window.__tv && window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
+        guideTries = 0
+        main.removeCallbacks(readGuide)
+        main.post(readGuide)
+    }
+
+    private var guideTries = 0
+    private val readGuide = object : Runnable {
+        override fun run() {
+            val c = channels.getOrNull(current) ?: return
+            if (mode != Mode.GUIDE) return
+            run("window.__tv ? JSON.stringify(window.__tv.guideFor(${JSONObject.quote(c.slug)})) : 0") { answer ->
+                if (mode != Mode.GUIDE) return@run
+                val g = (org.json.JSONTokener(answer).nextValue() as? String)?.let { JSONObject(it) }
+                when {
+                    g?.optString("status") == "done" -> { guide.fill(c.name, g); guide.focusList() }
+                    g?.optString("status") == "error" || ++guideTries > 80 ->
+                        guide.message(c.name, "Couldn't get the programmes. Press Back, then try Rewind again.")
+                    else -> main.postDelayed(this, 250)
+                }
+            }
+        }
+    }
+
+    private fun pickShow(s: Show) {
+        val now = System.currentTimeMillis()
+        val c = channels.getOrNull(current) ?: return
+        when {
+            s.playable -> playShow(c, s)
+            now >= s.start && now < s.end -> if (show == null) show(Mode.WATCH) else open(current, now = true)
+            else -> showLabel(if (s.start > now) "That one hasn't been on yet" else "PEO doesn't have that one to play again")
+        }
+    }
+
+    private fun playShow(c: Channel, s: Show) {
+        show = s
+        began()
+        showLabel("${s.title}   OK pauses, Left and Right skip, Back returns to live")
+        run("window.__tv.playShow(${JSONObject.quote(c.slug)}, ${JSONObject.quote(s.day)}, ${s.index}), 0")
+    }
+
+    private fun skip(seconds: Int) = run("window.__tv ? window.__tv.skip($seconds) : null") { at ->
+        Regex("\\[(\\d+),(\\d+)]").matchEntire(at)?.let { showLabel("${length(it.groupValues[1])} / ${length(it.groupValues[2])}") }
+    }
+
+    private fun length(s: String): String {
+        val t = s.toInt()
+        return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
     }
 
     private val openNow = Runnable {
@@ -413,16 +497,26 @@ class MainActivity : Activity() {
     private fun watchPicture(s: JSONObject, path: String) {
         val c = channels.getOrNull(current) ?: return
         val now = SystemClock.elapsedRealtime()
-        val here = path == "/watch/live/${c.slug}"
+        val past = show
+        val name = past?.title ?: c.name
+        val here = if (past != null) path == "/watch/program" && s.optString("show") == past.title else path == "/watch/live/${c.slug}"
         val notice = s.optString("notice")
         if (here && notice.isNotEmpty()) return cover("$notice\n\nPress OK to try again.")
+        if (here && past != null && s.optBoolean("ended")) return open(current, now = true)
+        if (here && s.optBoolean("held")) { stuckSince = now; return }
         val time = s.optDouble("time", -1.0)
         if (here && s.optBoolean("playing") && time != lastTime && time > 0) {
             lastTime = time
             stuckSince = now
             if (!played) {
                 played = true
-                showLabel("${current + 1}   ${c.name}")
+                if (past == null) showLabel("${current + 1}   ${c.name}")
+            } else if (!warmed && now - openedAt > 3_000) {
+                // Settled on this channel: get the ones above and below, and its programmes, ready.
+                warmed = true
+                val n = channels.size
+                val near = listOf(channels[(current + 1) % n], channels[(current + n - 1) % n]).joinToString { JSONObject.quote(it.slug) }
+                run("window.__tv.warm([$near]), window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
             }
             cover.visibility = View.GONE
             return
@@ -430,11 +524,11 @@ class MainActivity : Activity() {
         lastTime = time
         val waited = now - stuckSince
         when {
-            !played && path == "/live/${c.slug}" && now - openedAt > 6_000 ->
+            past == null && !played && path == "/live/${c.slug}" && now - openedAt > 6_000 ->
                 cover("PEO won't play ${c.name} with this account.\n\nPress Up or Down for another channel.")
-            !here && !hardOpened && now - openedAt > 6_000 -> hardOpen(c)
-            waited > 25_000 -> cover("${c.name} isn't playing.\n\n${hint()}\n\nPress OK to try again, or Up or Down for another channel.")
-            waited > 3_000 && !played -> cover("Loading ${c.name}...")
+            past == null && !here && !hardOpened && now - openedAt > 6_000 -> hardOpen(c)
+            waited > 25_000 -> cover("$name isn't playing.\n\n${hint()}\n\nPress OK to try again, or Up or Down for another channel.")
+            waited > 3_000 && !played -> cover("Loading $name...")
         }
     }
 
@@ -452,9 +546,14 @@ class MainActivity : Activity() {
         list.setSelection(if (at >= 0) at else 0)
     }
 
+    private val warmRow = Runnable {
+        val c = channels.getOrNull(list.selectedItemPosition)
+        if (mode == Mode.LIST && c != null) run("window.__tv && window.__tv.warm([${JSONObject.quote(c.slug)}]), 0")
+    }
+
     private fun onRow(i: Int) {
         when {
-            i < channels.size && i == current && played -> show(Mode.WATCH)
+            i < channels.size && i == current && played && show == null -> show(Mode.WATCH)
             i < channels.size -> open(i, now = true)
             i == channels.size -> {
                 current = -1
@@ -486,14 +585,39 @@ class MainActivity : Activity() {
                     if (down) open(current + step)
                     return true
                 }
+                if (show != null) {
+                    val by = when (code) {
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+                        else -> 0
+                    }
+                    if (by != 0) {
+                        // Every press is 30 seconds; held down, it goes faster.
+                        if (down) skip(by * if (e.repeatCount > 20) 300 else if (e.repeatCount > 6) 120 else 30)
+                        return true
+                    }
+                    val failed = cover.visibility == View.VISIBLE
+                    if ((ok && !failed) || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                        if (down && e.repeatCount == 0) run("window.__tv.pause(), window.__tv.held") { showLabel(if (it == "true") "Paused" else "Playing") }
+                        return true
+                    }
+                    if (code == KeyEvent.KEYCODE_BACK) {
+                        if (down && e.repeatCount == 0) open(current, now = true)
+                        return true
+                    }
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_MEDIA_REWIND || code == KeyEvent.KEYCODE_GUIDE) {
+                    if (down && e.repeatCount == 0) openGuide()
+                    return true
+                }
                 if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
                     if (down && e.repeatCount == 0) digit(code - KeyEvent.KEYCODE_0)
                     return true
                 }
                 if (ok) {
-                    // With a message up, OK tries again; with a picture, it brings the list.
+                    // With a message up, OK tries again; with a picture, it brings the buttons.
                     if (down && e.repeatCount == 0) {
-                        if (cover.visibility == View.VISIBLE && cover.text.contains("OK to try again")) retry() else showList()
+                        if (cover.visibility == View.VISIBLE && cover.text.contains("OK to try again")) retry() else showBar()
                     }
                     return true
                 }
@@ -501,7 +625,32 @@ class MainActivity : Activity() {
                     if (down && e.repeatCount == 0) showList()
                     return true
                 }
-                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true
+            }
+            Mode.BAR -> {
+                if (down) hideBarSoon()
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    if (down && e.repeatCount == 0) show(Mode.WATCH)
+                    return true
+                }
+                val step = when (code) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> 1
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> -1
+                    else -> 0
+                }
+                if (step != 0) {
+                    if (down) open(current + step)
+                    return true
+                }
+            }
+            Mode.GUIDE -> when (code) {
+                KeyEvent.KEYCODE_BACK -> {
+                    if (down && e.repeatCount == 0) show(Mode.WATCH)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (down) guide.moveDay(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                    return true
+                }
             }
             Mode.WAIT -> if (ok) {
                 if (down && e.repeatCount == 0 && cover.text.contains("OK to try again")) {
@@ -541,12 +690,12 @@ class MainActivity : Activity() {
     }
 
     private fun reopen() {
-        if (mode == Mode.WATCH && current >= 0) retry() else openSite(HOME)
+        if (watching && current >= 0) retry() else openSite(HOME)
     }
 
     private fun retry() {
         val c = channels.getOrNull(current) ?: return
-        open(current, now = true)
+        open(current, now = true) // a show that failed goes back to its live channel
         main.removeCallbacks(openNow)
         hardOpen(c)
     }
@@ -573,10 +722,12 @@ class MainActivity : Activity() {
         web.visibility = View.VISIBLE
         signIn.visibility = if (m == Mode.SIGN_IN) View.VISIBLE else View.GONE
         listPanel.visibility = if (m == Mode.LIST) View.VISIBLE else View.GONE
+        bar.visibility = if (m == Mode.BAR) View.VISIBLE else View.GONE
+        guide.visibility = if (m == Mode.GUIDE) View.VISIBLE else View.GONE
         if (m == Mode.SITE || (m == Mode.WATCH && played)) cover.visibility = View.GONE
-        if (m != Mode.WATCH) label.visibility = View.GONE
+        if (!watching) label.visibility = View.GONE
         val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (m == Mode.WATCH) window.addFlags(keepOn) else window.clearFlags(keepOn)
+        if (watching) window.addFlags(keepOn) else window.clearFlags(keepOn)
         if (m == Mode.WATCH || m == Mode.SITE || m == Mode.WAIT) root.requestFocus()
     }
 
@@ -597,10 +748,10 @@ class MainActivity : Activity() {
 
     private fun showList() {
         if (channels.isEmpty()) return
-        val watching = mode == Mode.WATCH && played
+        val playing = watching && played
         show(Mode.LIST)
         // The channel keeps playing beside the list; without one, hide PEO's own page.
-        if (!watching) cover("")
+        if (!playing) cover("")
         fillList(channels.getOrNull(current)?.slug ?: store.last)
         list.requestFocus()
     }
@@ -611,6 +762,19 @@ class MainActivity : Activity() {
         signInNote.text = note ?: ""
         if (mobile.text.isEmpty()) login.load()?.let { mobile.setText(it.mobile) }
         (if (mobile.text.isEmpty()) mobile else password).requestFocus()
+    }
+
+    private fun showBar() {
+        show(Mode.BAR)
+        bar.getChildAt(0).requestFocus()
+        hideBarSoon()
+    }
+
+    private val hideBar = Runnable { if (mode == Mode.BAR) show(Mode.WATCH) }
+
+    private fun hideBarSoon() {
+        main.removeCallbacks(hideBar)
+        main.postDelayed(hideBar, 6000)
     }
 
     private val hideLabel = Runnable { label.visibility = View.GONE }
@@ -704,6 +868,14 @@ class MainActivity : Activity() {
             setSelector(R.drawable.focus_bg)
             isVerticalScrollBarEnabled = false
             setOnItemClickListener { _, _, i, _ -> onRow(i) }
+            // Rest on a channel for a moment and it gets ready to open.
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) {
+                    main.removeCallbacks(warmRow)
+                    main.postDelayed(warmRow, 500)
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
         }
         listPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -713,6 +885,29 @@ class MainActivity : Activity() {
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         root.addView(listPanel, FrameLayout.LayoutParams(dp(400), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+
+        fun barButton(name: String, click: () -> Unit) = Button(this).apply {
+            text = name
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setBackgroundResource(R.drawable.bar_button)
+            setPadding(dp(26), dp(10), dp(26), dp(10))
+            setOnClickListener { click() }
+        }
+        bar = LinearLayout(this).apply {
+            val gap = { LinearLayout.LayoutParams(wrap, wrap).apply { marginEnd = dp(16) } }
+            addView(barButton("Channels") { showList() }, gap())
+            addView(barButton("Rewind") { openGuide() }, gap())
+            visibility = View.GONE
+        }
+        root.addView(bar, FrameLayout.LayoutParams(wrap, wrap, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(40)
+            bottomMargin = dp(36)
+        })
+
+        guide = GuidePanel(this) { pickShow(it) }.apply { visibility = View.GONE }
+        root.addView(guide, FrameLayout.LayoutParams(dp(440), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END))
 
         label = text(24f).apply {
             setBackgroundColor(0xCC0F2027.toInt())

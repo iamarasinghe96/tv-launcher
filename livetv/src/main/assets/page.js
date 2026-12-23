@@ -4,8 +4,9 @@
 (function () {
   if (window.__tv && window.__tv.v === 1) return;
   var SCREEN = 'https://screen.peotv.lk';
+  var CONTENT = 'https://content.peotv.lk';
   var TENANT = '100101118';
-  var tv = window.__tv = { v: 1, list: { status: 'idle' }, login: { status: 'idle' } };
+  var tv = window.__tv = { v: 1, held: false, before: null, asked: null, list: { status: 'idle' }, login: { status: 'idle' } };
 
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
@@ -42,13 +43,18 @@
     return p && p.maturityLevel === 'ADULT' ? 'NC_17' : 'G';
   }
 
-  async function get(path) {
+  function platform() {
+    var t = String((read('derana-plus-device-info') || {}).deviceType || '').toLowerCase();
+    return /^(ios|android|web)$/.test(t) ? t : 'android';
+  }
+  function headers() {
+    return { Accept: 'application/json', 'X-Tenant-Id': TENANT, 'X-Platform': platform(), Authorization: 'Bearer ' + token() };
+  }
+
+  async function get(url) {
     // The site renews its own pass; wait for a fresh one rather than sending an old one.
     await until(function () { var t = token(); return t && expiry(t) > Date.now() + 5000; }, 12000);
-    var r = await fetch(SCREEN + path, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json', Tenant: TENANT, Authorization: 'Bearer ' + token() }
-    });
+    var r = await fetch(url, { cache: 'no-store', headers: headers() });
     if (!r.ok) throw new Error('PEO answered ' + r.status);
     return r.json();
   }
@@ -87,13 +93,13 @@
     tv.list = { status: 'working' };
     try {
       var common = 'orientation=PORTRAIT&mr=' + rating() + (userId() ? '&userId=' + userId() : '');
-      var screens = (await get('/screen')).sort(function (a, b) { return (a.seqNo || 0) - (b.seqNo || 0); });
+      var screens = (await get(SCREEN + '/screen')).sort(function (a, b) { return (a.seqNo || 0) - (b.seqNo || 0); });
       var row = null, others = [], failed = 0;
       for (var s = 0; s < screens.length && !row; s++) {
         for (var p = 0; p < 6 && !row; p++) {
           var cats;
           try {
-            cats = (await get('/screen/' + screens[s].id + '?' + common + '&sliderOrientation=LANDSCAPE&maxSliderGraphics=1&page=' + p +
+            cats = (await get(SCREEN + '/screen/' + screens[s].id + '?' + common + '&sliderOrientation=LANDSCAPE&maxSliderGraphics=1&page=' + p +
               '&size=20&maxMediaPerCategory=50&includeMonetization=true&withMonetization=true&monetization=true')).categories || {};
           } catch (e) { failed++; break; }
           var content = cats.content || [];
@@ -110,7 +116,7 @@
         var seen = {}; media.forEach(function (m) { seen[m.id] = 1; });
         for (var n = 0; n < 15; n++) {
           var more;
-          try { more = await get('/screen/category/' + row.id + '/media?' + common + '&page=' + n + '&size=20'); } catch (e) { break; }
+          try { more = await get(SCREEN + '/screen/category/' + row.id + '/media?' + common + '&page=' + n + '&size=20'); } catch (e) { break; }
           var got = more.content || [];
           got.forEach(function (m) { if (!seen[m.id]) { seen[m.id] = 1; media.push(m); } });
           if ((!got.length && n > 0) || (more.totalElements && media.length >= more.totalElements)) break;
@@ -131,13 +137,153 @@
     }
   };
 
+  // ---- Quick channel changes ----
+  // Opening a channel starts with questions to PEO about what it is. The answers for the channels
+  // above and below are fetched while you watch, and handed over when the page asks.
+  // What the account may watch isn't kept: the page still asks PEO that every time.
+  // The neighbours' video itself isn't opened: PEO counts streams, and a TV can't decode three at once.
+  var early = {}, KEEP = 5 * 60000;
+  function detailsUrl(slug) {
+    return CONTENT + '/api/content-details/by-slug/' + encodeURIComponent(slug) + (userId() ? '/' + userId() : '') + '?mr=' + rating();
+  }
+  var realFetch = window.fetch;
+  window.fetch = function (input, init) {
+    var hit = typeof input === 'string' && (!init || !init.method || init.method === 'GET') && early[input];
+    if (hit && Date.now() - hit.at < KEEP) {
+      return hit.answer.then(function (r) { return r ? r.clone() : realFetch.call(window, input, init); });
+    }
+    return realFetch.apply(window, arguments);
+  };
+  function fetchEarly(slug) {
+    keep(CONTENT + '/api/content-details/TvShow/' + encodeURIComponent(slug) + '/1/episodes?page=0&size=50&mr=' + rating());
+    return keep(detailsUrl(slug));
+  }
+  function keep(url) {
+    var old = early[url];
+    if (old && Date.now() - old.at < KEEP - 30000) return old.answer;
+    var item = early[url] = {
+      at: Date.now(),
+      answer: realFetch.call(window, url, { cache: 'no-store', headers: headers() })
+        .then(function (r) { return r.ok ? r : null; }, function () { return null; })
+    };
+    item.answer.then(function (r) { if (!r && early[url] === item) delete early[url]; });
+    return item.answer;
+  }
+  tv.warm = function (slugs) {
+    if (!token() || expiry(token()) < Date.now() + 5000) return;
+    var router = window.next && window.next.router;
+    if (router && router.prefetch) router.prefetch('/help', { kind: 'full' });
+    slugs.filter(Boolean).forEach(function (slug) {
+      fetchEarly(slug);
+      if (router && router.prefetch) router.prefetch('/watch/live/' + encodeURIComponent(slug), { kind: 'full' });
+    });
+  };
+
+  // ---- Rewind: PEO's programme guide, with the shows that can be played again ----
+  var guides = {};
+  tv.guide = async function (slug) {
+    var g = guides[slug];
+    if (g && (g.status === 'working' || (g.status === 'done' && Date.now() - g.at < KEEP))) return;
+    guides[slug] = { status: 'working' };
+    try {
+      var data = await get(CONTENT + '/live-channels/' + encodeURIComponent(slug) + '/epg/window');
+      var days = {};
+      [data.databaseSchedules, data.upcomingSchedules].forEach(function (part) {
+        Object.keys(part || {}).forEach(function (day) {
+          (Array.isArray(part[day]) ? part[day] : []).forEach(function (e) {
+            if (!e || !e.title || !e.startDateTime || !e.endDateTime) return;
+            function link(k) { return e[k + 'Url'] || e[k + 'URL'] || ''; }
+            // PEO's times are Sri Lanka's clock marked as if they were UTC.
+            var from = String(e.startDateTime), to = String(e.endDateTime);
+            (days[day] = days[day] || {})[from + e.title] = {
+              id: e.id != null ? e.id : e.externalProgramId, title: String(e.title), about: e.synopsis || '',
+              from: from.slice(11, 16), to: to.slice(11, 16),
+              start: new Date(from).getTime() - 19800000, end: new Date(to).getTime() - 19800000,
+              picture: e.posterUrl || '', cdn: link('cdn'), hls: link('hls'), dash: link('dash')
+            };
+          });
+        });
+      });
+      guides[slug] = {
+        status: 'done', at: Date.now(),
+        days: Object.keys(days).sort().map(function (d) {
+          return { day: d, shows: Object.keys(days[d]).map(function (k) { return days[d][k]; }).sort(function (a, b) { return a.start - b.start; }) };
+        })
+      };
+    } catch (e) {
+      guides[slug] = { status: 'error', message: String(e && e.message || e) };
+    }
+  };
+  // The app's copy leaves the links out, and says which shows can be played.
+  tv.guideFor = function (slug) {
+    var g = guides[slug];
+    if (!g || g.status !== 'done') return g || { status: 'idle' };
+    return { status: 'done', days: g.days.map(function (d) {
+      return { day: d.day, shows: d.shows.map(function (p) {
+        return { title: p.title, from: p.from, to: p.to, start: p.start, end: p.end, picture: p.picture, playable: !!(p.cdn || p.dash || p.hls) };
+      }) };
+    }) };
+  };
+  function streamKey(url) {
+    var parts = String(url || '').split(/[?#]/)[0].split('/').filter(Boolean);
+    var n = parts.findIndex(function (x) { return /^(manifest\.mpd|manifest\.m3u8|master\.m3u8)$/i.test(x); });
+    if (n < 1) return null;
+    var k = parts[/^(hls|dash|drm-hls|drm-dash)$/i.test(parts[n - 1]) ? n - 2 : n - 1];
+    return k ? k.replace(/-(hls|dash)$/i, '') : null;
+  }
+  // Opens a past show in PEO's own programme player, the way a click in its guide does.
+  tv.playShow = async function (slug, day, index) {
+    var g = guides[slug];
+    var d = g && g.days && g.days.filter(function (x) { return x.day === day; })[0];
+    var p = d && d.shows[index];
+    if (!p) return;
+    var ch = {};
+    try { var r = await fetchEarly(slug); if (r) ch = await r.clone().json(); } catch (e) {}
+    var q = new URLSearchParams({ url: p.cdn || p.dash || p.hls, title: p.title, contentId: String(p.id != null ? p.id : 'epg-program-' + p.start) });
+    if (p.about) q.set('description', p.about);
+    if (p.hls) q.set('hlsUrl', p.hls);
+    if (p.dash) q.set('dashUrl', p.dash);
+    q.set('drmEnabled', String(!!ch.drmEnabled));
+    var key = streamKey(ch.cdnUrl || ch.dashUrl || ch.hlsUrl || ch.videoUrl);
+    if (key) q.set('drmStreamKey', key);
+    // The site keeps a channel playing underneath while you stay on its player pages, so step out
+    // of them first. Otherwise the channel and the show both play, and both use a stream.
+    var ask = tv.asked = {};
+    if (/^\/watch\/live\//.test(location.pathname) && document.querySelector('video')) {
+      go('/help');
+      await until(function () { return tv.asked !== ask || !document.querySelector('video'); }, 6000);
+    }
+    if (tv.asked === ask) go('/watch/program?' + q);
+  };
+  function picture() {
+    return [].slice.call(document.querySelectorAll('video')).sort(function (a, b) { return b.clientWidth - a.clientWidth; })[0];
+  }
+  // Back and forward in a past show, and pause.
+  tv.skip = function (seconds) {
+    var v = picture();
+    if (!v || !isFinite(v.duration)) return null;
+    v.currentTime = Math.max(0, Math.min(v.duration - 2, v.currentTime + seconds));
+    return [Math.round(v.currentTime), Math.round(v.duration)];
+  };
+  tv.pause = function () {
+    var v = picture();
+    if (!v) return;
+    tv.held = !v.paused;
+    if (tv.held) v.pause(); else v.play().catch(function () {});
+  };
+
   // Opens a channel without reloading the whole site when it can, which is much quicker on a TV.
   tv.open = function (slug) {
-    var path = '/watch/live/' + encodeURIComponent(slug);
-    var router = window.next && window.next.router;
-    if (router && router.push && document.querySelector('video, main, nav')) router.push(path);
-    else location.assign(path);
+    tv.asked = null;
+    go('/watch/live/' + encodeURIComponent(slug));
   };
+  function go(path) {
+    tv.held = false;
+    tv.before = (picture() || {}).currentSrc || tv.before; // the old channel lingers a moment; it isn't the new one
+    var router = window.next && window.next.router;
+    if (router && router.push) router.push(path);
+    else location.assign(path);
+  }
 
   function type(input, value) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -213,12 +359,12 @@
   tv.type = function (text) { if (document.activeElement.tagName === 'INPUT') type(document.activeElement, text); };
 
   tv.state = function () {
-    var v = [].slice.call(document.querySelectorAll('video')).sort(function (a, b) { return b.clientWidth - a.clientWidth; })[0];
-    var watching = location.pathname.indexOf('/watch/live/') === 0;
+    var v = picture();
+    var watching = /^\/watch\/(live\/|program)/.test(location.pathname);
     // The site's own notice, e.g. too many screens at once. It stops the picture, so leave it stopped.
     var notice = document.querySelector('[role=alertdialog]');
     if (watching && v && !notice) {
-      if (v.paused && v.readyState >= 2) v.play().catch(function () {});
+      if (v.paused && !v.ended && !tv.held && v.readyState >= 2) v.play().catch(function () {});
       if (v.muted || v.volume < 1) { v.muted = false; v.volume = 1; }
     }
     if (!document.getElementById('__tvcss') && document.head) {
@@ -244,7 +390,11 @@
         return { id: p.id, name: p.name || 'Profile', pin: !!(p.primary && p.pin) };
       }),
       time: v ? v.currentTime : -1,
-      playing: !!(v && v.readyState >= 3 && !v.paused),
+      length: v && isFinite(v.duration) ? v.duration : 0,
+      held: !!tv.held,
+      ended: !!(v && v.ended),
+      show: location.pathname === '/watch/program' ? new URLSearchParams(location.search).get('title') : '',
+      playing: !!(v && v.readyState >= 3 && !v.paused && v.currentSrc !== tv.before),
       notice: notice ? notice.innerText.replace(/\s+/g, ' ').slice(0, 400) : '',
       list: tv.list,
       login: tv.login
