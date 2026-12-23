@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityEvent
  * 2. Opens SmartTube whenever YouTube is in front, if SmartTube is installed and
  *    the option is on.
  * 3. Lets remote app buttons you've set up open the app you chose.
+ * 4. Makes CH+ / CH- change channel in PEO TV GO (see [PeoChannels]).
  *
  * Besides reacting to window changes, it checks which app is in front every two
  * seconds, because Google's home screen does not always announce itself (for
@@ -32,6 +33,7 @@ class HomeButtonService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastHome = 0L
     private val primeGuard by lazy { PrimeAdGuard(this) }
+    private val peoChannels by lazy { PeoChannels(this) }
     private var lastTube = 0L
 
     private val watcher = object : Runnable {
@@ -274,6 +276,15 @@ class HomeButtonService : AccessibilityService() {
                     handler.post { toast(msg) }
                 }.start()
             }
+            return true
+        }
+        // CH+ / CH- while PEO TV GO is in front: next / previous channel. Other apps get the button as normal.
+        if ((code == KeyEvent.KEYCODE_CHANNEL_UP || code == KeyEvent.KEYCODE_CHANNEL_DOWN) &&
+            mapped0 == null && lastApp == PeoChannels.PACKAGE
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                !peoChannels.step(next = code == KeyEvent.KEYCODE_CHANNEL_UP)
+            ) toast("Open a channel first")
             return true
         }
         // Colour buttons etc. pass through unless you've set them up for something.
@@ -564,6 +575,7 @@ class HomeButtonService : AccessibilityService() {
             val out = ArrayList<String>()
             out.add("Gear button → Settings")
             if (smartTubeEnabled(c) && smartTubeIntent(c) != null) out.add("YouTube button → SmartTube")
+            if (pm.getLaunchIntentForPackage(PeoChannels.PACKAGE) != null) out.add("CH+ / CH- → change channel in PEO TV GO")
             for ((k, v) in prefs(c).all) {
                 if (!k.startsWith(MAP_PREFIX) || v !is String) continue
                 val id = k.removePrefix(MAP_PREFIX)
