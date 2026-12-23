@@ -9,10 +9,16 @@ class Channel(val slug: String, val name: String)
 /** The channel list from last time, so it's on screen at once while a fresh one loads. */
 class ChannelStore(c: Context) {
     private val prefs = c.getSharedPreferences("channels", Context.MODE_PRIVATE)
+    private val remote = c.getSharedPreferences("remote", Context.MODE_PRIVATE)
 
     var last: String?
         get() = prefs.getString("last", null)
         set(v) = prefs.edit().putString("last", v).apply()
+
+    /** This remote's CH button has reached the app at least once. */
+    var hasChannelKeys: Boolean
+        get() = remote.getBoolean("ch", false)
+        set(v) = remote.edit().putBoolean("ch", v).apply()
 
     fun load(): List<Channel> = try {
         parse(JSONArray(prefs.getString("list", "[]")))

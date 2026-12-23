@@ -18,7 +18,6 @@ import android.widget.ImageView
 import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -153,7 +152,6 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         rotator.stop()
-        phoneUpload?.stop()
         mainHandler.removeCallbacks(tasksPoll)
         super.onStop()
     }
@@ -302,11 +300,15 @@ class MainActivity : Activity() {
         if (io.isShutdown) return
         io.execute {
             val latest = Updater.check(this, force)
+            val liveTv = Updater.liveTv(this)
             runOnUiThread {
                 update = latest
                 if (latest != null && (!updateToastShown || force)) {
                     updateToastShown = true
                     Bubble.show(this, "Launcher update ${latest.name} is ready: open the menu to install")
+                } else if (latest == null && liveTv != null && (!updateToastShown || force)) {
+                    updateToastShown = true
+                    Bubble.show(this, "Live TV update ${liveTv.name} is ready: open the menu, then Updates")
                 } else if (latest == null && force) {
                     Bubble.show(this, "You have the newest launcher (${Updater.currentName(this)})")
                 }
@@ -321,31 +323,6 @@ class MainActivity : Activity() {
             if (!ok) runOnUiThread {
                 Bubble.show(this, "Couldn't download the update, try again later")
             }
-        }
-    }
-
-    private var phoneUpload: PhoneUpload? = null
-
-    /** Shows the address where a phone on the same Wi-Fi can send an app file to install. */
-    private fun phoneInstallPage(): MenuSheet.Page {
-        phoneUpload?.stop()
-        val app = applicationContext
-        val upload = PhoneUpload(
-            File(cacheDir, "from-phone.apk"),
-            onStart = { runOnUiThread { if (!isDestroyed) Bubble.show(this, "Receiving the app from your phone...") } },
-            onFile = { Updater.installFile(app, it) },
-        )
-        val address = upload.start()
-        phoneUpload = upload
-        return MenuSheet.Page("From your phone", "Works for 10 minutes") {
-            if (address == null) listOf(I("The TV isn't on your home Wi-Fi."))
-            else listOf(
-                I("1. Connect the phone to the same Wi-Fi as this TV, with its VPN off."),
-                I("2. Open this address in the phone's browser:"),
-                MenuSheet.Item.Action(address, close = false) {},
-                I("3. Choose the app file and send it."),
-                I("4. Choose Install when this TV asks."),
-            )
         }
     }
 
@@ -590,7 +567,7 @@ class MainActivity : Activity() {
     private fun installLiveTv() {
         toast("Downloading Live TV...")
         Thread {
-            val problem = Updater.installExtra(applicationContext, "live-tv.apk")
+            val problem = Updater.installLiveTv(applicationContext)
             if (problem != null) runOnUiThread { toast(problem) }
         }.start()
     }
@@ -598,9 +575,8 @@ class MainActivity : Activity() {
     private fun updatesPage() = MenuSheet.Page("Updates", "Now on version ${Updater.currentName(this)}") {
         listOfNotNull(
             update?.let { u -> MenuSheet.Item.Action("Update to ${u.name}", accent = true) { installUpdate() } },
+            Updater.liveTv(this)?.let { u -> MenuSheet.Item.Action("Update Live TV to ${u.name}", accent = true) { installLiveTv() } },
             MenuSheet.Item.Action("Check for updates") { checkForUpdate(force = true) },
-            MenuSheet.Item.Action("Install the Live TV app", "PEO's Local Variety channels, or its newest version") { installLiveTv() },
-            MenuSheet.Item.Nav("Install an app from your phone", "Send an .apk over your Wi-Fi") { phoneInstallPage() },
         )
     }
 

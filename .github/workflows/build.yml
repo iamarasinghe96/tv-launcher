@@ -38,7 +38,9 @@ jobs:
           cp tools/*.bat dist/
           VC=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           VN=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          echo "{\"versionCode\": $VC, \"versionName\": \"$VN\"}" > dist/version.json
+          LC=$(grep -oP 'versionCode = \K[0-9]+' livetv/build.gradle.kts)
+          LN=$(grep -oP 'versionName = "\K[^"]+' livetv/build.gradle.kts)
+          echo "{\"versionCode\": $VC, \"versionName\": \"$VN\", \"liveTvCode\": $LC, \"liveTvName\": \"$LN\"}" > dist/version.json
           cat dist/version.json
           ls -la dist
 

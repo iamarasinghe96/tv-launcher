@@ -22,6 +22,7 @@ import java.net.URL
 object Updater {
     private const val TAG = "FamilyHome"
     private const val BASE = "https://github.com/iamarasinghe96/tv-launcher/releases/download/latest/"
+    private const val LIVE_TV = "com.indika.livetv"
     private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
 
     class Latest(val code: Int, val name: String)
@@ -45,7 +46,7 @@ object Updater {
     fun check(c: Context, force: Boolean = false): Latest? {
         val p = prefs(c)
         val now = System.currentTimeMillis()
-        if (!force && now - p.getLong("checked_at", 0) < CHECK_EVERY_MS) {
+        if (!force && p.contains("live_code") && now - p.getLong("checked_at", 0) < CHECK_EVERY_MS) {
             val code = p.getInt("latest_code", 0)
             return if (code > currentCode(c)) Latest(code, p.getString("latest_name", "") ?: "") else null
         }
@@ -54,12 +55,26 @@ object Updater {
             val o = JSONObject(body)
             val latest = Latest(o.getInt("versionCode"), o.optString("versionName"))
             p.edit().putLong("checked_at", now).putInt("latest_code", latest.code)
+                .putInt("live_code", o.optInt("liveTvCode")).putString("live_name", o.optString("liveTvName"))
                 .putString("latest_name", latest.name).apply()
             if (latest.code > currentCode(c)) latest else null
         } catch (e: Exception) {
             Log.w(TAG, "update check failed", e)
             null
         }
+    }
+
+    /** A newer Live TV than the one on this TV, as of the last [check]. Null when it isn't installed. */
+    fun liveTv(c: Context): Latest? {
+        val p = prefs(c)
+        val code = p.getInt("live_code", 0)
+        val have = try {
+            val info = c.packageManager.getPackageInfo(LIVE_TV, 0)
+            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else @Suppress("DEPRECATION") info.versionCode
+        } catch (_: Exception) {
+            return null
+        }
+        return if (code > have) Latest(code, p.getString("live_name", "") ?: "") else null
     }
 
     /** Downloads the new launcher and asks Android to install it. Off the main thread. */
@@ -76,29 +91,20 @@ object Updater {
         }
     }
 
+    fun installLiveTv(c: Context) = installExtra(c, "live-tv.apk", LIVE_TV)
+
     /** Downloads one of our other apps from the same release and asks Android to install it. Off the main thread. */
-    fun installExtra(c: Context, file: String): String? {
+    private fun installExtra(c: Context, file: String, pkg: String): String? {
         val apk = File(c.cacheDir, file)
         return try {
             apk.writeBytes(get(BASE + file))
-            installFile(c, apk)
+            commit(c, apk, pkg)
+            null
         } catch (e: Exception) {
             Log.w(TAG, "couldn't download $file", e)
             "Couldn't download it. Check the TV's internet and try again."
         } finally {
             apk.delete()
-        }
-    }
-
-    /** Asks Android to install an app file sent from the phone. Returns what's wrong with it, or null. */
-    fun installFile(c: Context, apk: File): String? {
-        val pkg = c.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName ?: return "That isn't an app file (.apk)."
-        return try {
-            commit(c, apk, pkg)
-            null
-        } catch (e: Exception) {
-            Log.w(TAG, "install from phone failed", e)
-            "The TV couldn't start installing it."
         }
     }
 
@@ -144,7 +150,7 @@ object Updater {
                 }
                 PackageInstaller.STATUS_SUCCESS -> Toast.makeText(c, "Installed", Toast.LENGTH_LONG).show()
                 PackageInstaller.STATUS_FAILURE_CONFLICT -> Toast.makeText(
-                    c, "Another copy of this app is on the TV. Uninstall it, then send the file again.", Toast.LENGTH_LONG,
+                    c, "Another copy of this app is on the TV. Uninstall it, then try again.", Toast.LENGTH_LONG,
                 ).show()
                 else -> Toast.makeText(
                     c,

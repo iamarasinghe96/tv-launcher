@@ -41,7 +41,7 @@ import org.json.JSONObject
 
 /**
  * Plays the "Local Variety" live channels of the owner's own PEO account like a TV:
- * a channel list, Up/Down to change channel, and Rewind for past programmes. Everything comes from peomobile.com
+ * a channel list, the CH button to change channel, and Rewind for past programmes. Everything comes from peomobile.com
  * itself, in a browser view; assets/page.js is the helper that runs in its pages.
  * PEO decides what the account may watch, as it does in any browser.
  */
@@ -395,7 +395,7 @@ class MainActivity : Activity() {
 
     // ---- Channels ----
 
-    /** Opens a channel. With Up/Down held or pressed quickly, only the one you stop on is opened. */
+    /** Opens a channel. With CH held or pressed quickly, only the one you stop on is opened. */
     private fun open(i: Int, now: Boolean = false) {
         if (channels.isEmpty()) return
         current = (i + channels.size) % channels.size
@@ -525,9 +525,9 @@ class MainActivity : Activity() {
         val waited = now - stuckSince
         when {
             past == null && !played && path == "/live/${c.slug}" && now - openedAt > 6_000 ->
-                cover("PEO won't play ${c.name} with this account.\n\nPress Up or Down for another channel.")
+                cover("PEO won't play ${c.name} with this account.\n\nPress CH for another channel.")
             past == null && !here && !hardOpened && now - openedAt > 6_000 -> hardOpen(c)
-            waited > 25_000 -> cover("$name isn't playing.\n\n${hint()}\n\nPress OK to try again, or Up or Down for another channel.")
+            waited > 25_000 -> cover("$name isn't playing.\n\n${hint()}\n\nPress OK to try again, or CH for another channel.")
             waited > 3_000 && !played -> cover("Loading $name...")
         }
     }
@@ -574,15 +574,23 @@ class MainActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         val code = e.keyCode
         val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+        val channelStep = when (code) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> 1
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> -1
+            else -> 0
+        }
+        if (channelStep != 0) {
+            if (!store.hasChannelKeys) store.hasChannelKeys = true
+            if (down && (mode == Mode.WATCH || mode == Mode.BAR)) open(current + channelStep)
+            return true
+        }
         when (mode) {
             Mode.WATCH -> {
-                val step = when (code) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> 1
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> -1
-                    else -> 0
-                }
-                if (step != 0) {
-                    if (down) open(current + step)
+                if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    // CH changes the channel, not the ring. The ring only stands in until a CH press
+                    // has got through, so there's always a way to change channel.
+                    if (down && !store.hasChannelKeys) open(current + if (code == KeyEvent.KEYCODE_DPAD_UP) 1 else -1)
+                    else if (down && e.repeatCount == 0) showBar()
                     return true
                 }
                 if (show != null) {
@@ -630,15 +638,6 @@ class MainActivity : Activity() {
                 if (down) hideBarSoon()
                 if (code == KeyEvent.KEYCODE_BACK) {
                     if (down && e.repeatCount == 0) show(Mode.WATCH)
-                    return true
-                }
-                val step = when (code) {
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> 1
-                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> -1
-                    else -> 0
-                }
-                if (step != 0) {
-                    if (down) open(current + step)
                     return true
                 }
             }
