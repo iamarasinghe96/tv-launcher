@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private var steppedAt = 0L
     private var warmed = false
     private var played = false // this channel has shown a picture
+    private var begun = false // it's playing or on its way, not closed by leaving the app
     private var lastTime = -1.0
     private var stuckSince = 0L
     private var pageSince = 0L
@@ -126,6 +127,7 @@ class MainActivity : Activity() {
         label.visibility = View.GONE
         if (closed && connectingSince == 0L) {
             connects = 0
+            if (mode == Mode.LIST) cover("")
             reopen()
         }
         closed = false
@@ -149,6 +151,8 @@ class MainActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         closed = true
         refused = false
+        played = false
+        begun = false
         web.loadUrl("about:blank")
         web.onPause()
     }
@@ -497,6 +501,7 @@ class MainActivity : Activity() {
         openedAt = SystemClock.elapsedRealtime()
         stuckSince = openedAt
         played = false
+        begun = true
         warmed = false
         hardOpened = false
         lastTime = -1.0
@@ -569,7 +574,7 @@ class MainActivity : Activity() {
         val url = web.url?.let { Uri.parse(it) }
         if (url != null && isPeo(url)) run("window.__tv && !window.__tv.stale ? (window.__tv.open(${JSONObject.quote(c.slug)}), 1) : 0") {
             // Not there yet: it opens as soon as the page that's loading is ready.
-            if (it == "1") queued = false else if (!queued) hardOpen(c)
+            queued = it != "1"
         }
         else openOnFreshPage()
     }
@@ -681,6 +686,14 @@ class MainActivity : Activity() {
         if (mode == Mode.LIST && c != null) run("window.__tv && window.__tv.warm([${JSONObject.quote(c.slug)}]), 0")
     }
 
+    /** Back to what's playing. With nothing playing, the highlighted channel opens. */
+    private fun closeList() {
+        if (current in channels.indices && begun) return show(Mode.WATCH)
+        val on = list.selectedItemPosition
+        val last = channels.indexOfFirst { it.slug == store.last }
+        open(if (on in channels.indices) on else if (current in channels.indices) current else maxOf(last, 0), now = true)
+    }
+
     private fun onRow(i: Int) {
         when {
             i < channels.size && i == current && played && show == null -> show(Mode.WATCH)
@@ -774,6 +787,11 @@ class MainActivity : Activity() {
                     if (down && e.repeatCount == 0) showList()
                     return true
                 }
+            }
+            // Back and Right close the list. Home is the way out of the app.
+            Mode.LIST -> if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down && e.repeatCount == 0) closeList()
+                return true
             }
             Mode.BAR -> {
                 if (down) hideBarSoon()
