@@ -41,6 +41,20 @@ class ChannelStore(c: Context) {
         fun parse(a: JSONArray): List<Channel> = (0 until a.length()).map {
             val o = a.getJSONObject(it)
             Channel(o.getString("slug"), o.getString("name"), o.optString("logo"))
+        }.filterNot { unwanted(it.name) }
+
+        /** Names found nowhere else, so PEO may write the rest as it likes: "TV Supreme", "The Beauty TV". */
+        private val UNWANTED = listOf("ahasa", "supreme", "parliament", "beauty", "liyasi")
+        /** Names close to a channel that stays, such as Event TV, so these have to match whole. */
+        private val UNWANTED_WHOLE = setOf(
+            "eventtvplus", "eventplus", "eventplustv", "eventtvextra", "eventextra", "eventextratv", "eventtvxtra", "eventxtra", "eventxtratv",
+            "tv1", "tvone", "arttv", "art",
+        )
+
+        /** The channels the owner asked to leave out of the list. */
+        fun unwanted(name: String): Boolean {
+            val plain = name.lowercase().filter(Char::isLetterOrDigit).removeSuffix("hd")
+            return UNWANTED.any { it in plain } || plain in UNWANTED_WHOLE
         }
     }
 }
