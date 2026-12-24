@@ -371,7 +371,7 @@
     var video = document.createElement('video');
     video.id = '__tvdirect';
     video.autoplay = false;
-    var p = direct = { slug: slug, video: video, watched: 0, at: 0, last: -1, stalls: 0, allowed: false, notice: '' };
+    var p = direct = { slug: slug, video: video, watched: 0, at: 0, last: -1, allowed: false, notice: '' };
     // Everything that can happen at the same time does: the site's page closing, and the channel's details.
     var gone = clearSite();
     var answer = await fetchEarly(slug);
@@ -447,16 +447,12 @@
       if (p.allowed && video.paused && !tv.held) video.play().catch(function () {});
       var est = hls.bandwidthEstimate;
       if (est > 0 && isFinite(est)) localStorage.setItem('__tvspeed', String(Math.round(est)));
+      // From here on it stays at the top, as the owner wants: no automatic quality, even when the
+      // internet is slow. Setting loadLevel turns the automatic choice off.
       if (!p.settled) { p.settled = true; if (hls.levels.length > 1) hls.loadLevel = p.top; }
-    });
-    // Holding on to the top must never mean stop and start: after two stalls the quality follows the internet's speed.
-    video.addEventListener('waiting', function () {
-      if (p.watched < 3 && !p.stalls || mine !== turn || p.hls !== hls) return;
-      if (++p.stalls >= 2) hls.loadLevel = -1;
     });
     hls.on(Hls.Events.ERROR, function (e, x) {
       if (mine !== turn) return;
-      if (x.details === 'bufferStalledError' && ++p.stalls >= 2) hls.loadLevel = -1;
       // A quality list kept from earlier may be out of date: once more with a new one.
       if (p.kept && !p.watched && (x.fatal || /^level/.test(x.details))) {
         p.kept = false;
