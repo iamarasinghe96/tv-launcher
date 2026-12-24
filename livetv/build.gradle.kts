@@ -11,8 +11,8 @@ android {
         applicationId = "com.indika.livetv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.13"
+        versionCode = 15
+        versionName = "1.14"
     }
 
     // Same fixed key as the launcher, so updates install over the previous version.
@@ -22,6 +22,9 @@ android {
             storePassword = "tvlauncher"
             keyAlias = "tvlauncher"
             keyPassword = "tvlauncher"
+            // Amazon asks for both kinds of signature on a Fire TV.
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 

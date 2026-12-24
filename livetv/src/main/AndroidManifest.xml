@@ -8,6 +8,9 @@
 
     <queries>
         <package android:name="com.surfshark.vpnclient.android" />
+        <intent>
+            <action android:name="android.net.VpnService" />
+        </intent>
     </queries>
 
     <!-- No backup: the saved sign-in stays on this TV. -->

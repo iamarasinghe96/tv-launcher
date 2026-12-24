@@ -105,6 +105,11 @@ class MainActivity : Activity() {
     private var enteredAt = 0L
     private var quietTries = 0
     private lateinit var spinner: ProgressBar
+
+    /** On an Amazon Fire TV. Its remote has no CH button, so Up and Down on the ring change the channel. */
+    private val fireTv by lazy { packageManager.hasSystemFeature("amazon.hardware.fire_tv") }
+    private val ringIsCh get() = fireTv || !store.hasChannelKeys
+    private val chButton get() = if (fireTv) "Up or Down" else "CH"
     private lateinit var logos: Logos
 
     override fun onCreate(state: Bundle?) {
@@ -178,7 +183,8 @@ class MainActivity : Activity() {
             loadWithOverviewMode = true
             setSupportMultipleWindows(false)
             // PEO's rules differ by kind of device, and WebView's own name doesn't say it's a TV.
-            userAgentString = "$userAgentString GoogleTV"
+            // A Fire TV's name has its model in it, which PEO's site knows is a TV.
+            if (!fireTv) userAgentString = "$userAgentString GoogleTV"
         }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) =
@@ -630,11 +636,11 @@ class MainActivity : Activity() {
         val waited = now - stuckSince
         when {
             past == null && !played && path == "/live/${c.slug}" && now - openedAt > 6_000 ->
-                cover("PEO won't play ${c.name} with this account.\n\nPress CH for another channel.")
+                cover("PEO won't play ${c.name} with this account.\n\nPress $chButton for another channel.")
             past == null && !here && !hardOpened && now - openedAt > 6_000 -> hardOpen(c)
             // PEO's video server said no, or nothing came: without a VPN, Surfshark is the likely cure.
             here && (refused || waited > 12_000) && canConnect() -> connect()
-            waited > 25_000 -> failed("$name isn't playing.", ", or CH for another channel")
+            waited > 25_000 -> failed("$name isn't playing.", ", or $chButton for another channel")
             waited > 1_200 && !played -> cover("Loading $name...")
         }
     }
@@ -739,8 +745,8 @@ class MainActivity : Activity() {
             Mode.WATCH -> {
                 if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
                     // CH changes the channel, not the ring. The ring only stands in until a CH press
-                    // has got through, so there's always a way to change channel.
-                    if (down && !store.hasChannelKeys) open(current + if (code == KeyEvent.KEYCODE_DPAD_UP) 1 else -1)
+                    // has got through, so there's always a way to change channel. On a Fire TV it always does.
+                    if (down && ringIsCh) open(current + if (code == KeyEvent.KEYCODE_DPAD_UP) 1 else -1)
                     else if (down && e.repeatCount == 0) showBar()
                     return true
                 }

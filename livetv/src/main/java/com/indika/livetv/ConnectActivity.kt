@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -69,10 +70,14 @@ class ConnectActivity : Activity() {
     }
 
     companion object {
-        const val SURFSHARK = "com.surfshark.vpnclient.android"
+        private const val SURFSHARK = "com.surfshark.vpnclient.android"
 
         fun surfshark(c: Context): Intent? = c.packageManager.run {
-            getLeanbackLaunchIntentForPackage(SURFSHARK) ?: getLaunchIntentForPackage(SURFSHARK)
+            // Amazon's store has its own edition, which may go by another name: look for Surfshark's VPN too.
+            val vpns = queryIntentServices(Intent(VpnService.SERVICE_INTERFACE), 0).map { it.serviceInfo.packageName }
+            (listOf(SURFSHARK) + vpns.filter { it.startsWith("com.surfshark.") }).firstNotNullOfOrNull {
+                getLeanbackLaunchIntentForPackage(it) ?: getLaunchIntentForPackage(it)
+            }
         }
 
         /** Whether this app's own traffic goes through a VPN. */
