@@ -23,11 +23,6 @@ class ChannelStore(c: Context) {
         get() = remote.getBoolean("ch", false)
         set(v) = remote.edit().putBoolean("ch", v).apply()
 
-    /** Show how long each channel took to open. */
-    var showTimer: Boolean
-        get() = remote.getBoolean("timer", true)
-        set(v) = remote.edit().putBoolean("timer", v).apply()
-
     fun load(): List<Channel> = try {
         parse(JSONArray(prefs.getString("list", "[]")))
     } catch (_: Exception) {

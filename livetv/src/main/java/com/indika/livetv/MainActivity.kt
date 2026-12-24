@@ -81,7 +81,6 @@ class MainActivity : Activity() {
     private var channels = emptyList<Channel>()
     private var current = -1 // the channel that's on, or being opened
     private var openedAt = 0L
-    private var pressedAt = 0L // clock time of the button press, for the timer
     private var hardOpened = false // this channel was already retried with a full page load
     private var queued = false // open the channel as soon as PEO's page is there
     private var show: Show? = null // a past programme from the Rewind panel, instead of the live channel
@@ -106,7 +105,6 @@ class MainActivity : Activity() {
     private var enteredAt = 0L
     private var quietTries = 0
     private lateinit var spinner: ProgressBar
-    private lateinit var timer: TextView
     private lateinit var logos: Logos
 
     override fun onCreate(state: Bundle?) {
@@ -501,7 +499,6 @@ class MainActivity : Activity() {
     /** Something new is about to play. */
     private fun began() {
         openedAt = SystemClock.elapsedRealtime()
-        pressedAt = System.currentTimeMillis()
         stuckSince = openedAt
         played = false
         begun = true
@@ -575,7 +572,7 @@ class MainActivity : Activity() {
         openedAt = SystemClock.elapsedRealtime()
         stuckSince = openedAt
         val url = web.url?.let { Uri.parse(it) }
-        if (url != null && isPeo(url)) run("window.__tv && !window.__tv.stale ? (window.__tv.open(${JSONObject.quote(c.slug)}, $pressedAt), 1) : 0") {
+        if (url != null && isPeo(url)) run("window.__tv && !window.__tv.stale ? (window.__tv.open(${JSONObject.quote(c.slug)}), 1) : 0") {
             // Not there yet: it opens as soon as the page that's loading is ready.
             queued = it != "1"
         }
@@ -618,10 +615,7 @@ class MainActivity : Activity() {
             if (!played) {
                 played = true
                 connects = 0
-                if (past == null) {
-                    showChannel(c)
-                    timed(failed = false)
-                }
+                if (past == null) showChannel(c)
             } else if (!warmed) {
                 // It plays: get the two channels above and below, and its programmes, ready.
                 warmed = true
@@ -640,44 +634,9 @@ class MainActivity : Activity() {
             past == null && !here && !hardOpened && now - openedAt > 6_000 -> hardOpen(c)
             // PEO's video server said no, or nothing came: without a VPN, Surfshark is the likely cure.
             here && (refused || waited > 12_000) && canConnect() -> connect()
-            waited > 25_000 -> {
-                if (past == null && !played) timed(failed = true)
-                failed("$name isn't playing.", ", or CH for another channel")
-            }
+            waited > 25_000 -> failed("$name isn't playing.", ", or CH for another channel")
             waited > 1_200 && !played -> cover("Loading $name...")
         }
-    }
-
-    /** Notes how long this channel took, step by step, and shows it for a moment. */
-    private fun timed(failed: Boolean) {
-        val vpn = ConnectActivity.vpnUp(this)
-        run("window.__tv && window.__tv.shown ? window.__tv.shown(${System.currentTimeMillis()}, $vpn, $failed) : ''") { answer ->
-            val line = try { org.json.JSONTokener(answer).nextValue() as? String } catch (_: Exception) { null }
-            if (line.isNullOrEmpty() || !store.showTimer) return@run
-            timer.text = line
-            timer.visibility = View.VISIBLE
-            main.removeCallbacks(hideTimer)
-            main.postDelayed(hideTimer, 7000)
-        }
-    }
-
-    private val hideTimer = Runnable { timer.visibility = View.GONE }
-
-    private fun showTimes() = run("window.__tv && window.__tv.times ? window.__tv.times() : ''") { answer ->
-        val text = try { org.json.JSONTokener(answer).nextValue() as? String } catch (_: Exception) { null }
-        val box = text(13f).apply {
-            typeface = Typeface.MONOSPACE
-            setPadding(dp(24), dp(16), dp(24), 0)
-            this.text = if (text.isNullOrEmpty()) "PEO's page isn't ready yet. Try again in a moment." else text
-        }
-        AlertDialog.Builder(this).setTitle("Loading times").setView(box)
-            .setPositiveButton("Close", null)
-            .setNeutralButton(if (store.showTimer) "Hide the timer" else "Show the timer") { _, _ ->
-                store.showTimer = !store.showTimer
-                timer.visibility = View.GONE
-            }
-            .setNegativeButton("Start again") { _, _ -> run("window.__tv.clearTimes(), 0") }
-            .show().window?.setLayout(dp(900), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun fillList(focusSlug: String?) {
@@ -688,7 +647,7 @@ class MainActivity : Activity() {
 
     /** The channels with their number and logo, then the two things to do. */
     private inner class ListRows : BaseAdapter() {
-        private val extras = listOf("Refresh the channel list", "Loading times", "Sign out")
+        private val extras = listOf("Refresh the channel list", "Sign out")
         override fun getCount() = channels.size + extras.size
         override fun getItem(i: Int): Any = i
         override fun getItemId(i: Int) = i.toLong()
@@ -745,7 +704,6 @@ class MainActivity : Activity() {
                 wait("Getting your channels...")
                 openSite(HOME)
             }
-            i == channels.size + 1 -> showTimes()
             else -> AlertDialog.Builder(this).setTitle("Sign out of PEO on this TV?")
                 .setMessage("The remembered number and password are removed too.")
                 .setPositiveButton("Sign out") { _, _ -> signOut() }
@@ -1143,16 +1101,6 @@ class MainActivity : Activity() {
         root.addView(label, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END).apply {
             topMargin = dp(32)
             rightMargin = dp(40)
-        })
-        timer = text(14f).apply {
-            typeface = Typeface.MONOSPACE
-            setBackgroundColor(0xCC0F2027.toInt())
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            visibility = View.GONE
-        }
-        root.addView(timer, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.START).apply {
-            topMargin = dp(20)
-            leftMargin = dp(20)
         })
         setContentView(root)
     }
