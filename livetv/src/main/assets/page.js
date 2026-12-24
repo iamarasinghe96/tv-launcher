@@ -280,19 +280,90 @@
 
   // Opens a channel straight in our own player when it can, which is much quicker on a TV than
   // PEO's player page. For anything our player isn't sure about, PEO's page opens as before.
-  tv.open = function (slug) {
+  tv.open = function (slug, pressed) {
     tv.asked = null;
     tv.held = false;
+    var c = timing = { slug: slug, name: slug, press: pressed || Date.now(), open: Date.now(), own: true };
     var going = playDirect(slug), mine = turn;
     going.catch(function (e) {
       console.warn('[tv] direct', e);
-      if (mine === turn) usePeosPlayer(slug);
+      if (mine !== turn) return;
+      c.why = String(e && e.message || e);
+      usePeosPlayer(slug);
     });
   };
   function usePeosPlayer(slug) {
+    if (timing) timing.own = false;
     stopDirect();
     go('/watch/live/' + encodeURIComponent(slug));
   }
+
+  // ---- How long each step of a channel change takes ----
+  // Kept on this TV only: times, sizes and channel names, nothing about the account.
+  var timing = null;
+  var STEPS = [
+    ['button', 'After the button press', 'open'], ['details', 'Channel details', 'details'],
+    ['qualities', 'List of qualities', 'qualities'], ['pieces', 'List of video pieces', 'pieces'],
+    ['video', 'First video piece', 'video'], ['check', 'Extra wait for screen check', 'check'], ['start', 'TV starts the picture', 'shown']
+  ];
+  function log() { return read('__tvlog') || []; }
+  function sec(ms) { return (ms / 1000).toFixed(1); }
+  // The picture is on screen (or never came). Answers with one line for the on-screen timer.
+  tv.shown = function (at, vpn, failed) {
+    var c = timing;
+    timing = null;
+    if (!c) return '';
+    var e = { at: at, name: c.name, total: at - c.press, own: c.own, vpn: !!vpn, failed: !!failed, why: c.why || '' };
+    if (c.own && !failed && c.video) {
+      // The steps as one line in time, so they add up to the total. The screen check runs beside
+      // the video steps; only what it adds after the video is there counts as waiting.
+      c.check = Math.max(c.video, c.allowed || 0);
+      c.shown = at;
+      var from = c.press;
+      e.steps = {};
+      STEPS.forEach(function (s) {
+        var to = Math.max(from, Math.min(at, c[s[2]] || from));
+        e.steps[s[0]] = to - from;
+        from = to;
+      });
+      e.checkTook = c.allowed ? c.allowed - c.asked : 0;
+      e.early = !!c.early; e.size = c.size; e.height = c.height; e.length = c.length;
+      e.delay = c.delay; e.speed = c.took > 0 ? c.size * 8 / c.took / 1000 : 0;
+    }
+    localStorage.setItem('__tvlog', JSON.stringify(log().concat(e).slice(-60)));
+    if (failed) return '';
+    if (!e.steps) return sec(e.total) + ' s   PEO\'s player';
+    return sec(e.total) + ' s   ' + STEPS.filter(function (s) { return e.steps[s[0]] >= 50; }).map(function (s) { return s[0] + ' ' + sec(e.steps[s[0]]); }).join('   ') +
+      '   ' + (e.height ? e.height + 'p' : '');
+  };
+  tv.clearTimes = function () { localStorage.removeItem('__tvlog'); };
+  // The "Loading times" screen: short enough to fit in one photo.
+  tv.times = function () {
+    function middle(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a.length ? a[Math.floor(a.length / 2)] : 0; }
+    function pad(t, n) { t = String(t); while (t.length < n) t += ' '; return t.slice(0, n); }
+    function left(t, n) { t = String(t); while (t.length < n) t = ' ' + t; return t; }
+    var all = log(), own = all.filter(function (e) { return e.steps; }), out = [];
+    var peo = all.filter(function (e) { return !e.own && !e.failed; }), bad = all.filter(function (e) { return e.failed; });
+    if (!all.length) return 'Nothing timed yet. Change channel a few times, then come back here.';
+    if (own.length) {
+      var typical = STEPS.map(function (s) { return middle(own.map(function (e) { return e.steps[s[0]]; })); });
+      var worst = typical.indexOf(Math.max.apply(null, typical));
+      out.push('Typical change: ' + sec(middle(own.map(function (e) { return e.total; }))) + ' s   (' + own.length + ' timed)', '');
+      STEPS.forEach(function (s, i) { out.push(pad(s[1], 30) + left(sec(typical[i]), 5) + ' s' + (i === worst ? '   <- slowest' : '')); });
+      out.push('', 'Screen check itself ' + sec(middle(own.map(function (e) { return e.checkTook; }))) + ' s,  reply delay ' +
+        middle(own.map(function (e) { return Math.round(e.delay || 0); })) + ' ms,  speed ' +
+        middle(own.map(function (e) { return e.speed || 0; })).toFixed(1) + ' Mbps',
+        'Details ready early: ' + own.filter(function (e) { return e.early; }).length + ' of ' + own.length +
+        ',  VPN on: ' + own.filter(function (e) { return e.vpn; }).length + ' of ' + own.length);
+    }
+    out.push('With PEO\'s player: ' + peo.length + (peo.length ? '  (' + sec(middle(peo.map(function (e) { return e.total; }))) + ' s, ' + peo[peo.length - 1].why.slice(0, 30) + ')' : '') + ',  failed: ' + bad.length);
+    out.push('', 'Last ones:' + pad('', 10) + 'total ' + STEPS.map(function (s) { return left(s[0].slice(0, 6), 7); }).join(''));
+    all.slice(-7).reverse().forEach(function (e) {
+      out.push(pad(e.name, 19) + ' ' + left(sec(e.total), 5) + (e.steps ? STEPS.map(function (s) { return left(sec(e.steps[s[0]]), 7); }).join('') +
+        '  ' + (e.height || '?') + 'p ' + (e.size / 1e6).toFixed(1) + 'MB/' + (e.length || 0).toFixed(0) + 's' : e.failed ? '  failed' : '  PEO\'s player'));
+    });
+    return out.join('\n');
+  };
 
   // ---- Our own player ----
   // It keeps PEO's rules: it plays only what the account may watch, asks PEO for a place before
@@ -370,7 +441,8 @@
     video.autoplay = false;
     var p = direct = { slug: slug, video: video, watched: 0, at: 0, last: -1, stalls: 0, allowed: false, notice: '' };
     // Everything that can happen at the same time does: the site's page closing, and the channel's details.
-    var gone = clearSite();
+    var gone = clearSite(), c = timing, waiting = early[detailsUrl(slug)];
+    c.early = !!waiting && Date.now() - waiting.at > 300;
     var answer = await fetchEarly(slug);
     if (!answer) await until(function () { return expiry(token() || '') > Date.now() + 5000; }, 1500);
     if (!answer) answer = await realFetch.call(window, detailsUrl(slug), { cache: 'no-store', headers: headers() });
@@ -379,10 +451,12 @@
     var d = await answer.clone().json();
     var url = streamOf(d), title = d.title && typeof d.title === 'object' ? d.title.titleEn : d.title;
     var item = { id: d.id, slug: d.slug || slug, monetization: d.monetizationResDTO || d.monetization };
-    if (!url || d.id == null || !free(item, read('derana-plus-payment-details'))) throw new Error('for PEO\'s player');
+    if (!url || d.id == null || !free(item, read('derana-plus-payment-details'))) throw new Error('protected or not supported');
     p.d = { id: d.id, slug: item.slug, name: String(title || slug) };
+    c.name = p.d.name;
     await gone;
     if (mine !== turn) return;
+    c.details = c.asked = Date.now();
     document.body.appendChild(video);
 
     // PEO is asked for a place while the stream gets ready; nothing shows until it has said yes.
@@ -390,6 +464,7 @@
       if (mine !== turn) return;
       if (no) return refuse(p, no);
       p.allowed = true;
+      c.allowed = Date.now();
       video.play().catch(function () {});
     });
     p.beat = setInterval(function () {
@@ -407,7 +482,7 @@
       if (p.last >= 0 && step > 0 && step < 3) p.watched += step;
       p.last = p.at = t;
     });
-    start(p, url, mine);
+    start(p, url, mine, c);
   }
   function refuse(p, why) {
     clearInterval(p.beat);
@@ -418,7 +493,7 @@
     p.notice = why;
   }
 
-  function start(p, url, mine) {
+  function start(p, url, mine, c) {
     var Hls = window.Hls, video = p.video, repairs = 0;
     var speed = Number(localStorage.getItem('__tvspeed')) || 8e6;
     var hls = p.hls = new Hls({
@@ -429,11 +504,26 @@
     hls.on(Hls.Events.MANIFEST_PARSED, function () {
       // Top quality from the first moment if the internet is fast enough to fetch it quickly.
       // If not, the first seconds come smaller, and then it goes to the top.
+      c.qualities = Date.now();
       var top = hls.levels.length - 1, first = top;
       while (first > 0 && hls.levels[first].bitrate * 2.5 > speed) first--;
       p.top = top;
       hls.startLevel = first;
       hls.startLoad(-1);
+    });
+    hls.on(Hls.Events.LEVEL_LOADED, function (e, x) {
+      if (c.pieces) return;
+      c.pieces = Date.now();
+      c.delay = x.stats.loading.first - x.stats.loading.start;
+    });
+    hls.on(Hls.Events.FRAG_LOADED, function (e, x) {
+      if (c.video || x.frag.type !== 'main' || x.frag.sn === 'initSegment') return;
+      var st = x.frag.stats;
+      c.video = Date.now();
+      c.size = st.total || st.loaded;
+      c.took = st.loading.end - st.loading.first;
+      c.length = x.frag.duration;
+      c.height = (hls.levels[x.frag.level] || {}).height;
     });
     hls.on(Hls.Events.FRAG_BUFFERED, function (e, x) {
       if (x.frag.type !== 'main' || x.frag.sn === 'initSegment') return;
