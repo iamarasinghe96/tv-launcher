@@ -257,7 +257,7 @@ class MainActivity : Activity() {
                 waitedTooLong()
             }
             // Look often while something is opening, so its picture shows the moment it's there.
-            main.postDelayed(this, if (mode == Mode.WATCH && !played) 150 else 700)
+            main.postDelayed(this, if (mode == Mode.WATCH && !played) 80 else 700)
         }
     }
 
@@ -622,11 +622,11 @@ class MainActivity : Activity() {
                     showChannel(c)
                     timed(failed = false)
                 }
-            } else if (!warmed && now - openedAt > 1_500) {
-                // Settled on this channel: get the ones above and below, and its programmes, ready.
+            } else if (!warmed) {
+                // It plays: get the two channels above and below, and its programmes, ready.
                 warmed = true
                 val n = channels.size
-                val near = listOf(channels[(current + 1) % n], channels[(current + n - 1) % n]).joinToString { JSONObject.quote(it.slug) }
+                val near = listOf(1, -1, 2, -2).map { channels[Math.floorMod(current + it, n)] }.distinct().joinToString { JSONObject.quote(it.slug) }
                 run("window.__tv.warm([$near]), window.__tv.guide(${JSONObject.quote(c.slug)}), 0")
             }
             hideCover()

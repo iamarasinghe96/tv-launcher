@@ -147,7 +147,7 @@
   // above and below are fetched while you watch, and handed over when the page asks.
   // What the account may watch isn't kept: the page still asks PEO that every time.
   // The neighbours' video itself isn't opened: PEO counts streams, and a TV can't decode three at once.
-  var early = {}, KEEP = 5 * 60000;
+  var early = {}, KEEP = 30 * 60000, GUIDE_KEEP = 5 * 60000;
   function detailsUrl(slug) {
     return CONTENT + '/api/content-details/by-slug/' + encodeURIComponent(slug) + (userId() ? '/' + userId() : '') + '?mr=' + rating();
   }
@@ -160,7 +160,6 @@
     return realFetch.apply(window, arguments);
   };
   function fetchEarly(slug) {
-    keep(CONTENT + '/api/content-details/TvShow/' + encodeURIComponent(slug) + '/1/episodes?page=0&size=50&mr=' + rating());
     return keep(detailsUrl(slug));
   }
   function keep(url) {
@@ -187,7 +186,7 @@
   var guides = {};
   tv.guide = async function (slug) {
     var g = guides[slug];
-    if (g && (g.status === 'working' || (g.status === 'done' && Date.now() - g.at < KEEP))) return;
+    if (g && (g.status === 'working' || (g.status === 'done' && Date.now() - g.at < GUIDE_KEEP))) return;
     guides[slug] = { status: 'working' };
     try {
       var data = await get(CONTENT + '/live-channels/' + encodeURIComponent(slug) + '/epg/window');
@@ -304,9 +303,10 @@
   var STEPS = [
     ['button', 'After the button press', 'open'], ['details', 'Channel details', 'details'],
     ['qualities', 'List of qualities', 'qualities'], ['pieces', 'List of video pieces', 'pieces'],
-    ['video', 'First video piece', 'video'], ['check', 'Extra wait for screen check', 'check'], ['start', 'TV starts the picture', 'shown']
+    ['video', 'First video piece', 'video'], ['unpack', 'TV unpacks the piece', 'buffered'],
+    ['check', 'Extra wait for screen check', 'check'], ['start', 'TV starts the picture', 'shown']
   ];
-  function log() { return read('__tvlog') || []; }
+  function log() { return read('__tvlog2') || []; }
   function sec(ms) { return (ms / 1000).toFixed(1); }
   // The picture is on screen (or never came). Answers with one line for the on-screen timer.
   tv.shown = function (at, vpn, failed) {
@@ -317,7 +317,7 @@
     if (c.own && !failed && c.video) {
       // The steps as one line in time, so they add up to the total. The screen check runs beside
       // the video steps; only what it adds after the video is there counts as waiting.
-      c.check = Math.max(c.video, c.allowed || 0);
+      c.check = Math.max(c.buffered || c.video, c.allowed || 0);
       c.shown = at;
       var from = c.press;
       e.steps = {};
@@ -330,13 +330,13 @@
       e.early = !!c.early; e.size = c.size; e.height = c.height; e.length = c.length;
       e.delay = c.delay; e.speed = c.took > 0 ? c.size * 8 / c.took / 1000 : 0;
     }
-    localStorage.setItem('__tvlog', JSON.stringify(log().concat(e).slice(-60)));
+    localStorage.setItem('__tvlog2', JSON.stringify(log().concat(e).slice(-60)));
     if (failed) return '';
     if (!e.steps) return sec(e.total) + ' s   PEO\'s player';
     return sec(e.total) + ' s   ' + STEPS.filter(function (s) { return e.steps[s[0]] >= 50; }).map(function (s) { return s[0] + ' ' + sec(e.steps[s[0]]); }).join('   ') +
       '   ' + (e.height ? e.height + 'p' : '');
   };
-  tv.clearTimes = function () { localStorage.removeItem('__tvlog'); };
+  tv.clearTimes = function () { localStorage.removeItem('__tvlog2'); };
   // The "Loading times" screen: short enough to fit in one photo.
   tv.times = function () {
     function middle(a) { a = a.slice().sort(function (x, y) { return x - y; }); return a.length ? a[Math.floor(a.length / 2)] : 0; }
@@ -357,9 +357,9 @@
         ',  VPN on: ' + own.filter(function (e) { return e.vpn; }).length + ' of ' + own.length);
     }
     out.push('With PEO\'s player: ' + peo.length + (peo.length ? '  (' + sec(middle(peo.map(function (e) { return e.total; }))) + ' s, ' + peo[peo.length - 1].why.slice(0, 30) + ')' : '') + ',  failed: ' + bad.length);
-    out.push('', 'Last ones:' + pad('', 10) + 'total ' + STEPS.map(function (s) { return left(s[0].slice(0, 6), 7); }).join(''));
+    out.push('', 'Last ones:' + pad('', 10) + 'total ' + STEPS.map(function (s) { return left(s[0].slice(0, 5), 6); }).join(''));
     all.slice(-7).reverse().forEach(function (e) {
-      out.push(pad(e.name, 19) + ' ' + left(sec(e.total), 5) + (e.steps ? STEPS.map(function (s) { return left(sec(e.steps[s[0]]), 7); }).join('') +
+      out.push(pad(e.name, 19) + ' ' + left(sec(e.total), 5) + (e.steps ? STEPS.map(function (s) { return left(sec(e.steps[s[0]]), 6); }).join('') +
         '  ' + (e.height || '?') + 'p ' + (e.size / 1e6).toFixed(1) + 'MB/' + (e.length || 0).toFixed(0) + 's' : e.failed ? '  failed' : '  PEO\'s player'));
     });
     return out.join('\n');
@@ -370,7 +370,7 @@
   // the picture starts, reports every 15 seconds like PEO's player, and stops when PEO says there
   // are too many screens. Channels with copy protection go to PEO's player.
   var STAT = 'https://stat.peotv.lk';
-  var direct = null, lists = {}, turn = 0;
+  var direct = null, lists = read('__tvlists') || {}, turn = 0;
 
   function streamOf(d) {
     var url = d.videoUrl || d.cdnUrl || d.hlsUrl || '';
@@ -496,9 +496,13 @@
   function start(p, url, mine, c) {
     var Hls = window.Hls, video = p.video, repairs = 0;
     var speed = Number(localStorage.getItem('__tvspeed')) || 8e6;
+    p.kept = p.kept !== false && !!freshList(url);
     var hls = p.hls = new Hls({
       enableWorker: true, lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 30, autoStartLoad: false,
-      capLevelToPlayerSize: false, startFragPrefetch: true, testBandwidth: false, abrEwmaDefaultEstimate: speed,
+      capLevelToPlayerSize: false, startFragPrefetch: true,
+      // Begin at the first picture of the piece. Beginning partway in makes the TV decode up to
+      // 4 seconds of video that nobody sees before it can show anything.
+      startOnSegmentBoundary: true, testBandwidth: false, abrEwmaDefaultEstimate: speed,
       pLoader: readyList(Hls.DefaultConfig.loader)
     });
     hls.on(Hls.Events.MANIFEST_PARSED, function () {
@@ -527,6 +531,7 @@
     });
     hls.on(Hls.Events.FRAG_BUFFERED, function (e, x) {
       if (x.frag.type !== 'main' || x.frag.sn === 'initSegment') return;
+      if (!c.buffered) c.buffered = Date.now();
       if (p.allowed && video.paused && !tv.held) video.play().catch(function () {});
       var est = hls.bandwidthEstimate;
       if (est > 0 && isFinite(est)) localStorage.setItem('__tvspeed', String(Math.round(est)));
@@ -534,13 +539,21 @@
     });
     // Holding on to the top must never mean stop and start: after two stalls the quality follows the internet's speed.
     video.addEventListener('waiting', function () {
-      if (p.watched < 3 && !p.stalls || mine !== turn) return;
+      if (p.watched < 3 && !p.stalls || mine !== turn || p.hls !== hls) return;
       if (++p.stalls >= 2) hls.loadLevel = -1;
     });
     hls.on(Hls.Events.ERROR, function (e, x) {
       if (mine !== turn) return;
       if (x.details === 'bufferStalledError' && ++p.stalls >= 2) hls.loadLevel = -1;
+      // A quality list kept from earlier may be out of date: once more with a new one.
+      if (p.kept && !p.watched && (x.fatal || /^level/.test(x.details))) {
+        p.kept = false;
+        dropList(url);
+        hls.destroy();
+        return start(p, url, mine, c);
+      }
       if (!x.fatal) return;
+      delete early[detailsUrl(p.slug)]; // the next try asks PEO again
       p.error = x.details + (x.response ? ' ' + x.response.code : '');
       if (x.type === Hls.ErrorTypes.MEDIA_ERROR && repairs++ < 2) return hls.recoverMediaError();
       // Refused or gone: PEO's own player shows why, or the app connects Surfshark.
@@ -552,15 +565,40 @@
     hls.attachMedia(video);
   }
 
-  // A channel's first list (its qualities) is only a few lines and doesn't change, so the ones
-  // for the channels above and below are fetched ahead with their details. No video is.
+  // A channel's first list (its qualities) is only a few lines and hardly ever changes, so it is
+  // kept for the day, and the ones for the channels nearby are fetched ahead. No video is.
+  var LIST_KEEP = 12 * 3600000;
+  function freshList(url) {
+    var hit = lists[url];
+    return hit && Date.now() - hit.at < LIST_KEEP ? hit : null;
+  }
+  function saveLists() {
+    var plain = {};
+    // An address with a query could carry something personal; those stay in memory only.
+    for (var u in lists) if (u.indexOf('?') < 0 && lists[u].text.indexOf('?') < 0 && freshList(u)) plain[u] = lists[u];
+    try { localStorage.setItem('__tvlists', JSON.stringify(plain)); } catch (e) {}
+  }
+  function keepList(url, text) {
+    if (!/#EXT-X-STREAM-INF/.test(text)) return;
+    lists[url] = { at: Date.now(), text: text };
+    saveLists();
+  }
+  function dropList(url) { delete lists[url]; saveLists(); }
   function readyList(Loader) {
     return function (config) {
       var real = new Loader(config);
       var plain = real.load.bind(real);
       real.load = function (context, cfg, on) {
-        var hit = context.type === 'manifest' && lists[context.url];
-        if (!hit || Date.now() - hit.at > KEEP) return plain(context, cfg, on);
+        var hit = context.type === 'manifest' && freshList(context.url);
+        if (!hit) {
+          if (context.type !== 'manifest') return plain(context, cfg, on);
+          var done = on.onSuccess, more = Object.assign({}, on);
+          more.onSuccess = function (r) {
+            if (typeof r.data === 'string' && r.url === context.url) keepList(context.url, r.data);
+            return done.apply(this, arguments);
+          };
+          return plain(context, cfg, more);
+        }
         var now = performance.now(), st = real.stats;
         st.loading.start = st.loading.first = st.loading.end = now;
         st.loaded = st.total = hit.text.length;
@@ -571,9 +609,9 @@
   }
   async function listEarly(slug) {
     var r = await fetchEarly(slug), url = r && streamOf(await r.clone().json());
-    if (!url || (lists[url] && Date.now() - lists[url].at < KEEP - 30000)) return;
-    var a = await realFetch.call(window, url, { cache: 'no-store' }), text = a.ok ? await a.text() : '';
-    if (/#EXT-X-STREAM-INF/.test(text)) lists[url] = { at: Date.now(), text: text };
+    if (!url || freshList(url)) return;
+    var a = await realFetch.call(window, url, { cache: 'no-store' }), text = a.ok && a.url === url ? await a.text() : '';
+    keepList(url, text);
   }
 
   function go(path) {
