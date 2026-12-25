@@ -789,12 +789,17 @@ class MainActivity : Activity() {
                     }
                     return true
                 }
-                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MENU) {
+                // With the list closed, Back leaves the app. Left opens the list.
+                if (code == KeyEvent.KEYCODE_BACK) {
+                    if (down && e.repeatCount == 0) finish()
+                    return true
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_MENU) {
                     if (down && e.repeatCount == 0) showList()
                     return true
                 }
             }
-            // Back and Right close the list. Home is the way out of the app.
+            // Back and Right go from the list to the channel. Back once more then leaves the app.
             Mode.LIST -> if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (down && e.repeatCount == 0) closeList()
                 return true
