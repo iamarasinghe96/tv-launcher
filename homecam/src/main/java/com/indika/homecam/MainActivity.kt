@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         if (cameras.isEmpty()) return
         retryCount++
         val delay = (2000L * retryCount).coerceAtMost(15000L)
-        showStatus("Can't reach camera. Retrying in ${delay / 1000}s…\nCheck the IP/password in Settings (press OK).")
+        showStatus("Can't reach camera. Retrying in ${delay / 1000}s…\nAway from the house, check that Tailscale is on.\nTo check the password, press OK for Settings.")
         handler.removeCallbacks(retryRunnable)
         handler.postDelayed(retryRunnable, delay)
     }

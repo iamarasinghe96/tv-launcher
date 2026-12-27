@@ -40,8 +40,19 @@ object CameraStore {
     private const val PREFS = "homecam"
     private const val KEY = "cameras"
 
+    /**
+     * The house's cameras, already filled in the first time the app runs. No passwords here:
+     * this repo is public, so each one is typed once on the TV and stays on the TV.
+     */
+    private fun defaults() = mutableListOf(
+        Camera(name = "Homefront", ip = "192.168.1.2"),
+        Camera(name = "Living room", ip = "192.168.1.11")
+    )
+
     fun load(ctx: Context): MutableList<Camera> {
-        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]")
+        // Nothing saved yet means a first run. An emptied list is saved as "[]" and stays empty.
+        val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            ?: return defaults()
         val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
         return MutableList(arr.length()) { Camera.fromJson(arr.getJSONObject(it)) }
     }
